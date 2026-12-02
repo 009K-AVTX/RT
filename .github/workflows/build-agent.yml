@@ -1,0 +1,65 @@
+# Builds and tests the connector on real Windows, macOS and Linux machines.
+#
+# Run it from the Actions tab ("Build connector" → Run workflow) and enter your
+# server URL. Download the finished files from the run's "Artifacts" section and
+# copy them into the server's downloads folder.
+
+name: Build connector
+
+on:
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: "Public server URL built into the connector (e.g. https://support.example.com)"
+        required: true
+  push:
+    paths: ["agent/**", "server/**", "tests/**", ".github/workflows/build-agent.yml"]
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      SERVER_URL: ${{ inputs.server_url || 'http://localhost:8010' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install packages
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r server/requirements.txt -r agent/requirements.txt -r agent/requirements-build.txt
+          if [ "$RUNNER_OS" = "Linux" ]; then pip install --no-deps pynput; fi
+
+      - name: End-to-end test (agent from source)
+        run: python tests/e2e.py
+
+      - name: Build a console test connector
+        working-directory: agent
+        run: python build.py --server "${{ env.SERVER_URL }}" --test-build
+
+      - name: End-to-end test (built connector)
+        shell: bash
+        run: |
+          exe=agent/dist/rt-agent-test; [ "$RUNNER_OS" = "Windows" ] && exe="$exe.exe"
+          python tests/e2e.py --agent "$exe"
+
+      - name: Build the customer connector
+        working-directory: agent
+        run: python build.py --server "${{ env.SERVER_URL }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: connector-${{ runner.os }}
+          path: |
+            agent/dist/rt-agent-windows.exe
+            agent/dist/rt-agent-mac.zip
+            agent/dist/rt-agent-linux
+          if-no-files-found: error

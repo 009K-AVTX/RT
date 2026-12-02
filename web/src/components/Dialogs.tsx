@@ -1,0 +1,196 @@
+import { useState } from 'react'
+import { type SupportSession, joinUrl, post } from '../lib/api'
+import { IconCheck, IconCopy, IconLink, IconShield } from './Icons'
+import { CopyField, Modal, OsIcon, useToast } from './ui'
+
+export function NewSessionDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (s: SupportSession) => void }) {
+  const [name, setName] = useState('')
+  const [created, setCreated] = useState<SupportSession | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const toast = useToast()
+
+  async function create(e: React.FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    try {
+      const s = await post<SupportSession>('/sessions', { name })
+      setCreated(s)
+      onCreated(s)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create the session')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (created?.code) {
+    const link = joinUrl(created.code)
+    const invite = `Hi, to let me help you remotely:\n1. Open ${link}\n2. Download and run the connector\n3. Enter the code ${created.code} and click Allow\nYou can end the session at any time.`
+    const copy = async (text: string, msg: string) => { await navigator.clipboard.writeText(text); toast(msg) }
+    return (
+      <Modal title="Session ready" description="Share the code or the link with your customer." onClose={onClose}>
+        <div className="space-y-5">
+          <div className="rounded-xl border border-line bg-surface-2/60 p-5 text-center">
+            <div className="eyebrow">Session code</div>
+            <div className="mt-3 flex justify-center gap-1.5">
+              {created.code.split('').map((ch, i) => (
+                <span key={i} className="grid h-14 w-11 place-items-center rounded-lg border border-line-strong bg-surface font-mono text-[28px] font-semibold text-fg shadow-card">{ch}</span>
+              ))}
+            </div>
+            <div className="mt-3 text-xs text-muted">Valid for 24 hours · works once</div>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <button className="btn-secondary" onClick={() => copy(created.code!, 'Code copied')}><IconCopy />Code</button>
+            <button className="btn-secondary" onClick={() => copy(link, 'Link copied')}><IconLink />Link</button>
+            <button className="btn-secondary" onClick={() => copy(invite, 'Invite message copied')}><IconCopy />Invite</button>
+          </div>
+          <CopyField value={link} />
+          <div className="flex items-start gap-3 rounded-xl bg-accent-soft p-4 text-[13px] text-fg-2">
+            <IconShield className="mt-0.5 size-4 shrink-0 text-accent" />
+            <span>The customer is asked to allow the connection. Once they do, the session shows <b className="text-fg">Connected</b> and you can open it in its own window.</span>
+          </div>
+          <div className="flex justify-end"><button className="btn-primary" onClick={onClose}>Done</button></div>
+        </div>
+      </Modal>
+    )
+  }
+
+  return (
+    <Modal title="New support session" description="Creates a one-time code for an attended session." onClose={onClose}>
+      <form onSubmit={create} className="space-y-5">
+        <div>
+          <label className="label" htmlFor="sname">Session name</label>
+          <input id="sname" className="input" autoFocus placeholder="e.g. Jane Cooper · printer not working" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
+          <p className="mt-1.5 text-xs text-muted">Optional. Helps you find it later.</p>
+        </div>
+        {error && <p className="rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger">{error}</p>}
+        <div className="flex justify-end gap-2">
+          <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
+          <button className="btn-primary" disabled={busy}>{busy ? 'Creating…' : 'Create session'}</button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+export function AddComputerDialog({ onClose }: { onClose: () => void }) {
+  const [label, setLabel] = useState('')
+  const [token, setToken] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [os, setOs] = useState<'windows' | 'mac' | 'linux'>('windows')
+
+  async function create(e: React.FormEvent) {
+    e.preventDefault()
+    try {
+      const r = await post<{ token: string }>('/enrollment-tokens', { label })
+      setToken(r.token)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create an install token')
+    }
+  }
+
+  if (token) {
+    const cmd = os === 'windows'
+      ? `.\\rt-agent-windows.exe --server ${location.origin} --enroll ${token} --install`
+      : `./rt-agent-${os} --server ${location.origin} --enroll ${token} --install`
+    return (
+      <Modal title={`Install on ${label || 'the computer'}`} description="Run this once on the computer you are adding." onClose={onClose} width="max-w-xl">
+        <div className="space-y-5">
+          <div className="grid grid-cols-3 gap-1 rounded-lg bg-surface-2 p-1">
+            {(['windows', 'mac', 'linux'] as const).map((o) => (
+              <button key={o} onClick={() => setOs(o)}
+                className={`flex h-8 items-center justify-center gap-2 rounded-md text-[13px] font-medium ${os === o ? 'bg-surface text-fg shadow-card' : 'text-muted hover:text-fg'}`}>
+                <OsIcon os={o === 'mac' ? 'darwin' : o} className="size-3.5" />{{ windows: 'Windows', mac: 'macOS', linux: 'Linux' }[o]}
+              </button>
+            ))}
+          </div>
+          <ol className="space-y-4 text-[13px]">
+            <Step n={1}>Download the agent from <span className="font-mono text-fg">{location.origin}/join</span> onto that computer.</Step>
+            <Step n={2}>
+              <div className="mb-2">Open {os === 'windows' ? 'PowerShell' : 'Terminal'} in the download folder and run:</div>
+              <CopyField value={cmd} hint="The token works once and expires in 7 days." />
+            </Step>
+            <Step n={3}>The computer appears under <b className="text-fg">Computers</b> within a few seconds.</Step>
+          </ol>
+          <div className="flex items-start gap-3 rounded-xl bg-warn-soft p-4 text-[13px] text-fg-2">
+            <IconShield className="mt-0.5 size-4 shrink-0 text-warn" />
+            <span>Unattended access connects without anyone clicking Allow. Only install it on computers you manage, with the owner's agreement. A banner always shows on screen while a technician is connected.</span>
+          </div>
+          <div className="flex justify-end"><button className="btn-primary" onClick={onClose}><IconCheck />Done</button></div>
+        </div>
+      </Modal>
+    )
+  }
+
+  return (
+    <Modal title="Add a computer" description="For computers you manage and connect to without a code." onClose={onClose}>
+      <form onSubmit={create} className="space-y-5">
+        <div>
+          <label className="label" htmlFor="clabel">Computer name</label>
+          <input id="clabel" className="input" autoFocus placeholder="e.g. Reception PC" value={label} maxLength={120} onChange={(e) => setLabel(e.target.value)} />
+        </div>
+        {error && <p className="rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger">{error}</p>}
+        <div className="flex justify-end gap-2">
+          <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
+          <button className="btn-primary">Create install command</button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+function Step({ n, children }: { n: number; children: React.ReactNode }) {
+  return (
+    <li className="flex gap-3">
+      <span className="grid size-6 shrink-0 place-items-center rounded-full bg-accent-soft text-xs font-semibold text-accent">{n}</span>
+      <div className="min-w-0 flex-1 pt-0.5 text-fg-2">{children}</div>
+    </li>
+  )
+}
+
+export function AddUserDialog({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
+  const [form, setForm] = useState({ email: '', name: '', password: '', role: 'technician' })
+  const [error, setError] = useState<string | null>(null)
+  const toast = useToast()
+
+  async function create(e: React.FormEvent) {
+    e.preventDefault()
+    try {
+      await post('/users', form)
+      toast(`${form.name} added`)
+      onCreated()
+      onClose()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not add the user')
+    }
+  }
+
+  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm({ ...form, [k]: e.target.value })
+  return (
+    <Modal title="Add a team member" description="They sign in with this email and password." onClose={onClose}>
+      <form onSubmit={create} className="space-y-4">
+        <div><label className="label">Full name</label><input className="input" required value={form.name} onChange={set('name')} /></div>
+        <div><label className="label">Email</label><input className="input" type="email" required value={form.email} onChange={set('email')} /></div>
+        <div><label className="label">Temporary password</label><input className="input" type="password" placeholder="At least 10 characters" minLength={10} required value={form.password} onChange={set('password')} /></div>
+        <div>
+          <label className="label">Role</label>
+          <div className="grid grid-cols-2 gap-2">
+            {[['technician', 'Technician', 'Sessions and computers'], ['admin', 'Admin', 'Also manages the team']].map(([v, t, d]) => (
+              <button type="button" key={v} onClick={() => setForm({ ...form, role: v })}
+                className={`rounded-lg border p-3 text-left ${form.role === v ? 'border-accent bg-accent-soft' : 'border-line hover:border-line-strong'}`}>
+                <div className="text-[13px] font-medium text-fg">{t}</div>
+                <div className="text-xs text-muted">{d}</div>
+              </button>
+            ))}
+          </div>
+        </div>
+        {error && <p className="rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger">{error}</p>}
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
+          <button className="btn-primary">Add member</button>
+        </div>
+      </form>
+    </Modal>
+  )
+}

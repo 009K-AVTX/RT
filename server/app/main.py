@@ -1,0 +1,374 @@
+from __future__ import annotations
+
+import logging
+import re
+from datetime import datetime, timedelta, timezone
+
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import desc
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from .config import CORS_ORIGINS, DOWNLOADS_DIR, ORG_NAME, SESSION_CODE_TTL_HOURS, WEB_DIST_DIR
+from .db import get_db, init_db
+from .hub import hub
+from .models import AuditLog, Device, EnrollmentToken, SupportSession, User
+from .security import (
+    RateLimiter, audit, client_ip, create_access_token, current_user, hash_password, hash_token,
+    new_session_code, new_token, require_admin, verify_password,
+)
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+app = FastAPI(title="RT Remote Support", docs_url="/api/docs", openapi_url="/api/openapi.json")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=CORS_ORIGINS,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+login_limiter = RateLimiter(limit=10, window_seconds=60)
+code_limiter = RateLimiter(limit=30, window_seconds=60)
+
+
+@app.on_event("startup")
+def _startup() -> None:
+    init_db()
+
+
+def _utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _iso(dt: datetime | None) -> str | None:
+    dt = _utc(dt)
+    return dt.isoformat() if dt else None
+
+
+# ---------------------------------------------------------------- auth -----------------
+
+class LoginIn(BaseModel):
+    email: str
+    password: str
+
+
+def user_out(u: User) -> dict:
+    return {"id": u.id, "email": u.email, "name": u.name, "role": u.role}
+
+
+@app.post("/api/auth/login")
+def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
+    ip = client_ip(request)
+    login_limiter.check(ip)
+    user = db.query(User).filter(User.email == body.email.lower().strip()).first()
+    if user is None or not user.is_active or not verify_password(body.password, user.password_hash):
+        audit(db, "login_failed", detail=body.email[:255], ip=ip)
+        raise HTTPException(401, "Email or password is incorrect")
+    audit(db, "login", user_id=user.id, ip=ip)
+    return {"token": create_access_token(user), "user": user_out(user)}
+
+
+@app.get("/api/auth/me")
+def me(user: User = Depends(current_user)):
+    return user_out(user)
+
+
+# ---------------------------------------------------------------- users (admin) --------
+
+class UserIn(BaseModel):
+    email: str
+    name: str = Field(min_length=1, max_length=120)
+    password: str = Field(min_length=10)
+    role: str = Field(default="technician", pattern="^(admin|technician)$")
+
+
+@app.get("/api/users")
+def list_users(_: User = Depends(require_admin), db: Session = Depends(get_db)):
+    return [user_out(u) | {"is_active": u.is_active} for u in db.query(User).order_by(User.id)]
+
+
+@app.post("/api/users")
+def create_user(body: UserIn, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    u = User(email=body.email.lower().strip(), name=body.name, role=body.role,
+             password_hash=hash_password(body.password))
+    db.add(u)
+    try:
+        db.commit()
+    except IntegrityError:
+        raise HTTPException(409, "A user with that email already exists")
+    audit(db, "user_created", user_id=admin.id, detail=u.email)
+    return user_out(u)
+
+
+# ---------------------------------------------------------------- sessions -------------
+
+def session_out(s: SupportSession) -> dict:
+    d = s.device
+    return {
+        "id": s.id,
+        "name": s.name,
+        "mode": s.mode,
+        "code": s.code,
+        "created_at": _iso(s.created_at),
+        "expires_at": _iso(s.expires_at),
+        "ended_at": _iso(s.ended_at),
+        "created_by": s.creator.name if s.creator else "",
+        "notes": s.notes,
+        "guest_ip": (d.last_ip if d else s.guest_ip) or "",
+        "guest_info": (d.info if d else s.guest_info) or {},
+        "guest_connected": hub.agent_connected(s.id),
+        "consent": hub.agent_consent(s.id),
+        "operators": hub.operator_count(s.id),
+        "device": None if d is None else {
+            "id": d.id, "name": d.name, "hostname": d.hostname, "os": d.os,
+            "agent_version": d.agent_version, "last_seen": _iso(d.last_seen),
+        },
+        "device_online": hub.agent_connected(s.id) if d else False,
+    }
+
+
+class SessionIn(BaseModel):
+    name: str = Field(default="", max_length=120)
+
+
+class SessionPatch(BaseModel):
+    name: str | None = Field(default=None, max_length=120)
+    notes: str | None = Field(default=None, max_length=5000)
+
+
+@app.get("/api/sessions")
+def list_sessions(include_ended: bool = False, _: User = Depends(current_user), db: Session = Depends(get_db)):
+    q = db.query(SupportSession)
+    if not include_ended:
+        q = q.filter(SupportSession.ended_at.is_(None))
+    rows = q.order_by(desc(SupportSession.created_at)).limit(500).all()
+    now = datetime.now(timezone.utc)
+    out = []
+    for s in rows:
+        expired = s.mode == "attended" and s.expires_at and _utc(s.expires_at) < now and not hub.agent_connected(s.id)
+        if expired and not include_ended:
+            continue
+        out.append(session_out(s))
+    return out
+
+
+@app.post("/api/sessions")
+def create_session(body: SessionIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    for _ in range(10):
+        code = new_session_code()
+        if not db.query(SupportSession).filter(SupportSession.code == code).first():
+            break
+    s = SupportSession(
+        name=body.name.strip() or f"Session {code}",
+        mode="attended",
+        code=code,
+        created_by=user.id,
+        expires_at=datetime.now(timezone.utc) + timedelta(hours=SESSION_CODE_TTL_HOURS),
+    )
+    db.add(s)
+    db.commit()
+    audit(db, "session_created", user_id=user.id, session_id=s.id, ip=client_ip(request))
+    return session_out(s)
+
+
+def _get_session(db: Session, session_id: int) -> SupportSession:
+    s = db.get(SupportSession, session_id)
+    if s is None:
+        raise HTTPException(404, "Session not found")
+    return s
+
+
+@app.get("/api/sessions/{session_id}")
+def get_session(session_id: int, _: User = Depends(current_user), db: Session = Depends(get_db)):
+    return session_out(_get_session(db, session_id))
+
+
+@app.patch("/api/sessions/{session_id}")
+def update_session(session_id: int, body: SessionPatch, _: User = Depends(current_user), db: Session = Depends(get_db)):
+    s = _get_session(db, session_id)
+    if body.name is not None and body.name.strip():
+        s.name = body.name.strip()
+        if s.device:
+            s.device.name = s.name
+    if body.notes is not None:
+        s.notes = body.notes
+    db.commit()
+    return session_out(s)
+
+
+@app.post("/api/sessions/{session_id}/end")
+async def end_session(session_id: int, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    s = _get_session(db, session_id)
+    if s.mode == "unattended":
+        raise HTTPException(400, "Unattended computers are removed, not ended. Use Remove device.")
+    if s.ended_at is None:
+        s.ended_at = datetime.now(timezone.utc)
+        db.commit()
+    await hub.end_session(s.id)
+    audit(db, "session_ended", user_id=user.id, session_id=s.id, ip=client_ip(request))
+    return session_out(s)
+
+
+@app.get("/api/sessions/{session_id}/audit")
+def session_audit(session_id: int, _: User = Depends(current_user), db: Session = Depends(get_db)):
+    rows = (db.query(AuditLog).filter(AuditLog.session_id == session_id)
+            .order_by(desc(AuditLog.at)).limit(200).all())
+    names = {u.id: u.name for u in db.query(User)}
+    return [{"at": _iso(r.at), "action": r.action, "user": names.get(r.user_id, ""), "detail": r.detail, "ip": r.ip}
+            for r in rows]
+
+
+@app.get("/api/activity")
+def recent_activity(limit: int = 30, _: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Recent events across all sessions, for the overview page."""
+    limit = max(1, min(limit, 200))
+    rows = (db.query(AuditLog).filter(AuditLog.session_id.is_not(None))
+            .order_by(desc(AuditLog.at)).limit(limit).all())
+    names = {u.id: u.name for u in db.query(User)}
+    sids = {r.session_id for r in rows}
+    sessions = {s.id: s.name for s in db.query(SupportSession).filter(SupportSession.id.in_(sids))} if sids else {}
+    return [{"at": _iso(r.at), "action": r.action, "user": names.get(r.user_id, ""), "detail": r.detail,
+             "session_id": r.session_id, "session": sessions.get(r.session_id, "")} for r in rows]
+
+
+# ---------------------------------------------------------------- unattended devices ---
+
+class EnrollIn(BaseModel):
+    label: str = Field(default="", max_length=120)
+
+
+@app.post("/api/enrollment-tokens")
+def create_enrollment_token(body: EnrollIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    token = new_token()
+    db.add(EnrollmentToken(token_hash=hash_token(token), label=body.label.strip(), created_by=user.id,
+                           expires_at=datetime.now(timezone.utc) + timedelta(days=7)))
+    db.commit()
+    audit(db, "enrollment_token_created", user_id=user.id, detail=body.label, ip=client_ip(request))
+    return {"token": token, "expires_in_days": 7}
+
+
+class AgentEnrollIn(BaseModel):
+    token: str
+    info: dict = {}
+    version: str = ""
+
+
+@app.post("/api/connector/enroll")
+def agent_enroll(body: AgentEnrollIn, request: Request, db: Session = Depends(get_db)):
+    """Called by the agent installer when the device owner sets up unattended access."""
+    ip = client_ip(request)
+    code_limiter.check(ip)
+    et = db.query(EnrollmentToken).filter(EnrollmentToken.token_hash == hash_token(body.token)).first()
+    if et is None or et.used_at is not None or _utc(et.expires_at) < datetime.now(timezone.utc):
+        raise HTTPException(403, "This install token is not valid or has already been used")
+    device_token = new_token()
+    hostname = str(body.info.get("hostname", ""))[:255]
+    device = Device(name=et.label or hostname or "Computer", hostname=hostname,
+                    os=str(body.info.get("os", ""))[:120], agent_version=body.version[:40],
+                    token_hash=hash_token(device_token), info=body.info, last_ip=ip, created_by=et.created_by)
+    db.add(device)
+    db.flush()
+    db.add(SupportSession(name=device.name, mode="unattended", device_id=device.id, created_by=et.created_by))
+    et.used_at = datetime.now(timezone.utc)
+    db.commit()
+    audit(db, "device_enrolled", user_id=et.created_by, detail=hostname, ip=ip)
+    return {"device_token": device_token, "device_id": device.id}
+
+
+@app.post("/api/devices/{device_id}/remove")
+async def remove_device(device_id: int, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    d = db.get(Device, device_id)
+    if d is None:
+        raise HTTPException(404, "Device not found")
+    sessions = db.query(SupportSession).filter(SupportSession.device_id == d.id, SupportSession.ended_at.is_(None)).all()
+    for s in sessions:
+        s.ended_at = datetime.now(timezone.utc)
+    d.token_hash = "revoked:" + new_token()
+    db.commit()
+    for s in sessions:
+        await hub.end_session(s.id, revoke_device=True)
+    audit(db, "device_removed", user_id=user.id, detail=d.hostname, ip=client_ip(request))
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- connector (public) ---
+
+_SAFE_FILE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def _guess_os(filename: str) -> str:
+    f = filename.lower()
+    if f.endswith((".exe", ".msi")) or "win" in f:
+        return "windows"
+    if f.endswith((".dmg", ".pkg")) or "mac" in f:
+        return "mac"
+    return "linux"
+
+
+@app.get("/api/connector")
+def connector_builds():
+    builds = []
+    for p in sorted(DOWNLOADS_DIR.iterdir()):
+        if p.is_file() and _SAFE_FILE.match(p.name):
+            builds.append({"os": _guess_os(p.name), "filename": p.name, "size": p.stat().st_size,
+                           "url": f"/api/connector/download/{p.name}"})
+    return {"builds": builds, "org": ORG_NAME}
+
+
+@app.get("/api/connector/download/{filename}")
+def connector_download(filename: str):
+    if not _SAFE_FILE.match(filename):
+        raise HTTPException(404, "Not found")
+    path = DOWNLOADS_DIR / filename
+    if not path.is_file():
+        raise HTTPException(404, "Not found")
+    return FileResponse(path, filename=filename)
+
+
+@app.get("/api/connector/session/{code}")
+def connector_session(code: str, request: Request, db: Session = Depends(get_db)):
+    """Public lookup used by the /join page. Reveals only what the guest needs to see."""
+    code_limiter.check(client_ip(request))
+    s = db.query(SupportSession).filter(SupportSession.code == code.upper().strip()).first()
+    if s is None or s.mode != "attended" or s.ended_at is not None:
+        raise HTTPException(404, "That session code is not valid")
+    if s.expires_at and _utc(s.expires_at) < datetime.now(timezone.utc):
+        raise HTTPException(404, "That session code has expired")
+    return {"code": s.code, "technician": s.creator.name, "org": ORG_NAME, "connected": hub.agent_connected(s.id)}
+
+
+# ---------------------------------------------------------------- websockets -----------
+
+def _ws_ip(ws: WebSocket) -> str:
+    return ws.headers.get("x-real-ip") or (ws.client.host if ws.client else "")
+
+
+@app.websocket("/api/ws/agent")
+async def ws_agent(ws: WebSocket):
+    await hub.handle_agent(ws, _ws_ip(ws))
+
+
+@app.websocket("/api/ws/operator/{session_id}")
+async def ws_operator(ws: WebSocket, session_id: int):
+    await hub.handle_operator(ws, session_id, _ws_ip(ws))
+
+
+# ---------------------------------------------------------------- web console ----------
+
+@app.get("/{path:path}", include_in_schema=False)
+def spa(path: str):
+    """Serve the built React app (web/dist). Unknown paths fall back to index.html."""
+    if path.startswith("api/"):
+        raise HTTPException(404, "Not found")
+    if not WEB_DIST_DIR.is_dir():
+        raise HTTPException(404, "Web console not built. Run `npm run build` in web/.")
+    target = (WEB_DIST_DIR / path).resolve()
+    if path and target.is_file() and WEB_DIST_DIR.resolve() in target.parents:
+        return FileResponse(target)
+    return FileResponse(WEB_DIST_DIR / "index.html")

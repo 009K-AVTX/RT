@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+server/data/
+node_modules/
+web/dist/
+agent/build/
+agent/dist/
+agent/*.spec
+agent/rt_agent/_build.py

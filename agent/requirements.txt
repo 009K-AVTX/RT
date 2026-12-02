@@ -1,0 +1,10 @@
+mss>=10
+pillow>=10
+numpy>=1.26
+websockets>=14
+psutil>=5.9
+# pynput brings pyobjc (Quartz, ApplicationServices) on macOS automatically.
+# On Linux it also wants evdev, which needs kernel headers to build; the X11
+# backend works without it:  pip install --no-deps pynput python-xlib
+pynput>=1.7; sys_platform != "linux"
+python-xlib>=0.33; sys_platform == "linux"

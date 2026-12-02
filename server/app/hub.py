@@ -1,0 +1,401 @@
+"""Relay between agents (remote computers) and operators (technicians).
+
+One agent connection per support session. Any number of operators per session;
+each operator is one browser window. The server never decodes screen frames: it
+forwards the agent's binary messages to every operator of the session as-is.
+
+Wire protocol summary (see docs/PROTOCOL.md for details)
+--------------------------------------------------------
+Agent  -> server : JSON text {type: ...}; binary screen frames
+Server -> agent  : JSON text (operator messages, tagged with "op")
+Operator -> server: JSON text only; first message {type:"auth", token}
+Server -> operator: JSON text + binary screen frames
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+import secrets
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any
+
+from fastapi import WebSocket, WebSocketDisconnect
+from starlette.websockets import WebSocketState
+
+from .config import ORG_NAME
+from .db import SessionLocal
+from .models import Device, SupportSession, User
+from .security import audit, hash_token, user_from_token
+
+log = logging.getLogger("rt.hub")
+
+# Operator -> agent message types the server will forward. Anything else is dropped.
+OPERATOR_TO_AGENT = {
+    "mouse", "key", "type_text", "special_key",
+    "set_monitor", "set_quality", "request_keyframe",
+    "clipboard_set", "clipboard_get",
+    "chat",
+    "fs_list", "fs_download", "fs_upload_begin", "fs_upload_chunk", "fs_upload_end",
+    "term_open", "term_input", "term_resize", "term_close",
+    "sysinfo",
+}
+
+# Queue depth above which screen frames to a slow operator are dropped.
+FRAME_QUEUE_LIMIT = 6
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+@dataclass(eq=False)
+class OperatorConn:
+    ws: WebSocket
+    user_id: int
+    name: str
+    op_id: str = field(default_factory=lambda: secrets.token_hex(4))
+    queue: asyncio.Queue = field(default_factory=asyncio.Queue)
+    dropped_frames: bool = False
+
+
+@dataclass(eq=False)
+class AgentConn:
+    ws: WebSocket
+    session_id: int
+    mode: str
+    device_id: int | None
+    consent: bool
+    info: dict[str, Any] = field(default_factory=dict)
+    send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+
+class Hub:
+    def __init__(self) -> None:
+        self.agents: dict[int, AgentConn] = {}  # session_id -> agent
+        self.operators: dict[int, dict[str, OperatorConn]] = {}  # session_id -> op_id -> operator
+
+    # ---- status used by the REST API -------------------------------------------------
+    def agent_connected(self, session_id: int) -> bool:
+        return session_id in self.agents
+
+    def agent_consent(self, session_id: int) -> bool:
+        a = self.agents.get(session_id)
+        return bool(a and a.consent)
+
+    def operator_count(self, session_id: int) -> int:
+        return len(self.operators.get(session_id, {}))
+
+    # ---- helpers ----------------------------------------------------------------------
+    async def _send_agent(self, agent: AgentConn, msg: dict[str, Any]) -> None:
+        if agent.ws.application_state != WebSocketState.CONNECTED:
+            return
+        async with agent.send_lock:
+            with contextlib.suppress(Exception):
+                await agent.ws.send_text(json.dumps(msg))
+
+    def _queue_op(self, op: OperatorConn, msg: dict[str, Any] | bytes) -> None:
+        if isinstance(msg, bytes):
+            if op.queue.qsize() >= FRAME_QUEUE_LIMIT:
+                op.dropped_frames = True
+                return
+            op.queue.put_nowait(msg)
+        else:
+            op.queue.put_nowait(json.dumps(msg))
+
+    def _broadcast_ops(self, session_id: int, msg: dict[str, Any] | bytes) -> None:
+        for op in list(self.operators.get(session_id, {}).values()):
+            self._queue_op(op, msg)
+
+    async def _operator_sender(self, session_id: int, op: OperatorConn) -> None:
+        while True:
+            item = await op.queue.get()
+            if item is None:
+                return
+            try:
+                if isinstance(item, bytes):
+                    await op.ws.send_bytes(item)
+                else:
+                    await op.ws.send_text(item)
+            except Exception:
+                return
+            # The operator missed delta frames while it was behind: ask for a full frame.
+            if op.dropped_frames and op.queue.empty():
+                op.dropped_frames = False
+                agent = self.agents.get(session_id)
+                if agent:
+                    await self._send_agent(agent, {"type": "request_keyframe", "op": op.op_id})
+
+    # ---- agent side ---------------------------------------------------------------------
+    async def handle_agent(self, ws: WebSocket, ip: str) -> None:
+        await ws.accept()
+        try:
+            hello = json.loads(await asyncio.wait_for(ws.receive_text(), timeout=15))
+        except Exception:
+            await ws.close(code=4400)
+            return
+        if hello.get("type") != "hello":
+            await ws.close(code=4400)
+            return
+
+        db = SessionLocal()
+        try:
+            sess, device, error = self._resolve_agent(db, hello)
+            if error:
+                await ws.send_text(json.dumps({"type": "error", "message": error}))
+                await ws.close(code=4403)
+                return
+            assert sess is not None
+            if sess.id in self.agents:
+                old = self.agents[sess.id]
+                if sess.mode == "attended":
+                    await ws.send_text(json.dumps({"type": "error", "message": "Another computer is already connected to this session."}))
+                    await ws.close(code=4409)
+                    return
+                # Unattended device reconnecting: replace the stale connection.
+                with contextlib.suppress(Exception):
+                    await old.ws.close(code=4001)
+
+            info = hello.get("info") or {}
+            if device is not None:
+                device.hostname = str(info.get("hostname", device.hostname))[:255]
+                device.os = str(info.get("os", device.os))[:120]
+                device.agent_version = str(hello.get("version", ""))[:40]
+                device.info = info
+                device.last_ip = ip
+                device.last_seen = _now()
+            else:
+                sess.guest_ip = ip
+                sess.guest_info = info
+            db.commit()
+            creator: User = sess.creator
+            session_id, mode, device_id = sess.id, sess.mode, (device.id if device else None)
+            session_name, tech_name = sess.name, creator.name
+            audit(db, "agent_connected", session_id=session_id, detail=info.get("hostname", ""), ip=ip)
+        finally:
+            db.close()
+
+        agent = AgentConn(ws=ws, session_id=session_id, mode=mode, device_id=device_id,
+                          consent=(mode == "unattended"), info=info)
+        self.agents[session_id] = agent
+        await self._send_agent(agent, {
+            "type": "welcome",
+            "session_id": session_id,
+            "session_name": session_name,
+            "mode": mode,
+            "org": ORG_NAME,
+            "technician": tech_name,
+            "consent_required": mode == "attended",
+        })
+        self._broadcast_ops(session_id, {"type": "agent_status", "connected": True,
+                                         "consent": agent.consent, "info": info})
+        # Unattended devices may connect while operators are already waiting.
+        for op in list(self.operators.get(session_id, {}).values()):
+            if agent.consent:
+                await self._send_agent(agent, {"type": "operator_join", "op": op.op_id, "name": op.name})
+
+        try:
+            while True:
+                msg = await ws.receive()
+                if msg["type"] == "websocket.disconnect":
+                    break
+                if msg.get("bytes") is not None:
+                    if agent.consent:
+                        self._broadcast_ops(session_id, msg["bytes"])
+                elif msg.get("text") is not None:
+                    await self._on_agent_text(agent, msg["text"])
+        except WebSocketDisconnect:
+            pass
+        finally:
+            if self.agents.get(session_id) is agent:
+                del self.agents[session_id]
+                self._broadcast_ops(session_id, {"type": "agent_status", "connected": False})
+                self._mark_device_seen(device_id)
+
+    def _resolve_agent(self, db, hello: dict) -> tuple[SupportSession | None, Device | None, str | None]:
+        if hello.get("device_token"):
+            device = db.query(Device).filter(Device.token_hash == hash_token(str(hello["device_token"]))).first()
+            if device is None:
+                return None, None, "This computer is no longer registered. Reinstall the agent."
+            sess = (db.query(SupportSession)
+                    .filter(SupportSession.device_id == device.id, SupportSession.ended_at.is_(None))
+                    .first())
+            if sess is None:
+                return None, None, "This computer has been removed from the console."
+            return sess, device, None
+
+        code = str(hello.get("code", "")).upper().strip()
+        sess = db.query(SupportSession).filter(SupportSession.code == code).first() if code else None
+        if sess is None or sess.mode != "attended":
+            return None, None, "That session code is not valid."
+        if sess.ended_at is not None:
+            return None, None, "This session has ended."
+        if sess.expires_at and sess.expires_at.replace(tzinfo=sess.expires_at.tzinfo or timezone.utc) < _now():
+            return None, None, "This session code has expired. Ask your technician for a new one."
+        return sess, None, None
+
+    def _mark_device_seen(self, device_id: int | None) -> None:
+        if device_id is None:
+            return
+        db = SessionLocal()
+        try:
+            d = db.get(Device, device_id)
+            if d:
+                d.last_seen = _now()
+                db.commit()
+        finally:
+            db.close()
+
+    async def _on_agent_text(self, agent: AgentConn, text: str) -> None:
+        try:
+            msg = json.loads(text)
+        except ValueError:
+            return
+        mtype = msg.get("type")
+        sid = agent.session_id
+
+        if mtype == "consent":
+            granted = bool(msg.get("granted"))
+            agent.consent = granted
+            db = SessionLocal()
+            try:
+                audit(db, "consent_granted" if granted else "consent_declined", session_id=sid)
+            finally:
+                db.close()
+            self._broadcast_ops(sid, {"type": "agent_status", "connected": True, "consent": granted,
+                                      "declined": not granted, "info": agent.info})
+            if granted:
+                for op in list(self.operators.get(sid, {}).values()):
+                    await self._send_agent(agent, {"type": "operator_join", "op": op.op_id, "name": op.name})
+            return
+
+        if mtype == "guest_end":
+            # The person at the remote computer pressed "End session".
+            db = SessionLocal()
+            try:
+                sess = db.get(SupportSession, sid)
+                if sess and sess.mode == "attended" and sess.ended_at is None:
+                    sess.ended_at = _now()
+                    db.commit()
+                audit(db, "guest_ended_session", session_id=sid)
+            finally:
+                db.close()
+            self._broadcast_ops(sid, {"type": "guest_ended"})
+            return
+
+        if mtype == "info":
+            agent.info = msg.get("info") or agent.info
+
+        if not agent.consent and mtype not in ("info", "chat"):
+            return
+
+        target = msg.pop("op", None)
+        ops = self.operators.get(sid, {})
+        if target:
+            op = ops.get(target)
+            if op:
+                self._queue_op(op, msg)
+        else:
+            self._broadcast_ops(sid, msg)
+
+    # ---- operator side ------------------------------------------------------------------
+    async def handle_operator(self, ws: WebSocket, session_id: int, ip: str) -> None:
+        await ws.accept()
+        try:
+            first = json.loads(await asyncio.wait_for(ws.receive_text(), timeout=15))
+        except Exception:
+            await ws.close(code=4400)
+            return
+
+        db = SessionLocal()
+        try:
+            user = user_from_token(db, str(first.get("token", ""))) if first.get("type") == "auth" else None
+            if user is None:
+                await ws.send_text(json.dumps({"type": "error", "message": "Not signed in"}))
+                await ws.close(code=4401)
+                return
+            sess = db.get(SupportSession, session_id)
+            if sess is None or sess.ended_at is not None:
+                await ws.send_text(json.dumps({"type": "error", "message": "This session has ended."}))
+                await ws.close(code=4404)
+                return
+            audit(db, "operator_joined", user_id=user.id, session_id=session_id, ip=ip)
+            op = OperatorConn(ws=ws, user_id=user.id, name=user.name)
+        finally:
+            db.close()
+
+        self.operators.setdefault(session_id, {})[op.op_id] = op
+        sender = asyncio.create_task(self._operator_sender(session_id, op))
+        agent = self.agents.get(session_id)
+        self._queue_op(op, {
+            "type": "hello",
+            "op": op.op_id,
+            "agent_connected": agent is not None,
+            "consent": bool(agent and agent.consent),
+            "info": agent.info if agent else {},
+        })
+        if agent and agent.consent:
+            await self._send_agent(agent, {"type": "operator_join", "op": op.op_id, "name": op.name})
+
+        try:
+            while True:
+                text = await ws.receive_text()
+                try:
+                    msg = json.loads(text)
+                except ValueError:
+                    continue
+                mtype = msg.get("type")
+                if mtype == "ping":
+                    self._queue_op(op, {"type": "pong", "t": msg.get("t")})
+                    continue
+                if mtype not in OPERATOR_TO_AGENT:
+                    continue
+                agent = self.agents.get(session_id)
+                if agent is None or not agent.consent:
+                    continue
+                if mtype in ("term_open", "fs_download", "fs_upload_begin"):
+                    db = SessionLocal()
+                    try:
+                        audit(db, mtype, user_id=op.user_id, session_id=session_id,
+                              detail=str(msg.get("path", ""))[:500], ip=ip)
+                    finally:
+                        db.close()
+                msg["op"] = op.op_id
+                if mtype == "chat":
+                    msg["name"] = op.name
+                    # Show the message in the other technician windows too.
+                    for other in self.operators.get(session_id, {}).values():
+                        if other is not op:
+                            self._queue_op(other, {"type": "chat", "from": "technician", "name": op.name,
+                                                   "text": msg.get("text", "")})
+                await self._send_agent(agent, msg)
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        finally:
+            self.operators.get(session_id, {}).pop(op.op_id, None)
+            op.queue.put_nowait(None)
+            sender.cancel()
+            agent = self.agents.get(session_id)
+            if agent:
+                await self._send_agent(agent, {"type": "operator_leave", "op": op.op_id})
+            db = SessionLocal()
+            try:
+                audit(db, "operator_left", user_id=op.user_id, session_id=session_id, ip=ip)
+            finally:
+                db.close()
+
+    # ---- session control ----------------------------------------------------------------
+    async def end_session(self, session_id: int, *, revoke_device: bool = False) -> None:
+        agent = self.agents.pop(session_id, None)
+        if agent:
+            await self._send_agent(agent, {"type": "revoked" if revoke_device else "end"})
+            with contextlib.suppress(Exception):
+                await agent.ws.close(code=4000)
+        for op in list(self.operators.get(session_id, {}).values()):
+            self._queue_op(op, {"type": "session_ended"})
+
+
+hub = Hub()
