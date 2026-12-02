@@ -251,7 +251,7 @@ class Agent:
             await self.send(self._monitors_msg(op))
             if self.missing_permissions:
                 await self.send({"type": "warning", "op": op, "message":
-                                 "The customer has not yet allowed " + " and ".join(self.missing_permissions)
+                                 "The team member has not yet allowed " + " and ".join(self.missing_permissions)
                                  + " for the connector on their Mac, so you may only see the wallpaper or be unable to control it. "
                                  "Ask them to allow it in System Settings → Privacy & Security, then reopen the connector."})
             await self.send({"type": "sysinfo", "op": op, "info": await asyncio.to_thread(tools.system_info, VERSION)})

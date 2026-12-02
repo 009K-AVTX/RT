@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { getUser, setAuth } from '../lib/api'
+import { useAutoOpen } from '../lib/autoOpen'
 import { computerName, isActive, isLive, statusOf, useStore } from '../lib/store'
 import { type ThemePref, useTheme } from '../lib/theme'
 import { openSessionWindow } from '../lib/windows'
@@ -29,9 +30,11 @@ export function Logo({ size = 30 }: { size?: number }) {
 export default function AppShell({ children, dialog, setDialog }: { children: React.ReactNode; dialog: Dialog; setDialog: (d: Dialog) => void }) {
   const user = getUser()
   const nav = useNavigate()
-  const { sessions, reload, error } = useStore()
+  const { sessions, reload, error, openWindows } = useStore()
   const [theme, setTheme] = useTheme()
   const [palette, setPalette] = useState(false)
+  const autoOpen = useAutoOpen(sessions, openWindows)
+  const blockedNames = autoOpen.blocked.map((id) => { const s = sessions.find((x) => x.id === id); return s ? computerName(s) || s.name : '' }).filter(Boolean)
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
@@ -117,11 +120,29 @@ export default function AppShell({ children, dialog, setDialog }: { children: Re
             <span className="kbd">Ctrl</span><span className="kbd -ml-1.5">K</span>
           </button>
           <div className="ml-auto flex items-center gap-2">
+            <button onClick={() => autoOpen.setEnabled(!autoOpen.enabled)} role="switch" aria-checked={autoOpen.enabled}
+              title="Open a window by itself for every team computer that comes online"
+              className="flex items-center gap-2 rounded-full border border-line px-3 py-1 text-xs text-fg-2 transition hover:border-line-strong">
+              <span className={`relative h-3.5 w-6 rounded-full transition ${autoOpen.enabled ? 'bg-accent' : 'bg-surface-3'}`}>
+                <span className={`absolute top-0.5 size-2.5 rounded-full bg-white transition-all ${autoOpen.enabled ? 'left-3' : 'left-0.5'}`} />
+              </span>
+              Auto-open windows
+            </button>
             <span className={`flex items-center gap-2 rounded-full border border-line px-3 py-1 text-xs ${error ? 'text-danger' : 'text-muted'}`}>
               <StatusDot tone={error ? 'danger' : 'ok'} pulse={!error} />{error ? 'Server unreachable' : 'Live'}
             </span>
           </div>
         </header>
+        {autoOpen.blocked.length > 0 && (
+          <div className="flex shrink-0 items-center gap-3 border-b border-warn/25 bg-warn-soft px-6 py-2.5 text-[13px] text-fg">
+            <IconServer className="size-4 shrink-0 text-warn" />
+            <span className="min-w-0 flex-1">
+              <b className="font-semibold">{blockedNames.join(', ') || 'A computer'}</b> {autoOpen.blocked.length === 1 ? 'is' : 'are'} online, but the browser blocked {autoOpen.blocked.length === 1 ? 'its window' : 'their windows'}.
+              {' '}<span className="text-fg-2">Allow pop-ups for this site (icon at the right of the address bar) so windows open by themselves.</span>
+            </span>
+            <button className="btn-primary btn-sm shrink-0" onClick={autoOpen.openBlocked}>Open now</button>
+          </div>
+        )}
         <main className="min-h-0 flex-1 overflow-auto">{children}</main>
       </div>
 

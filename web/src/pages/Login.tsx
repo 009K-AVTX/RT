@@ -87,7 +87,7 @@ function ProductPanel() {
           <span className="text-slate-500">its own window.</span>
         </h2>
         <p className="mt-5 max-w-[460px] text-[15px] min-[1800px]:text-[17px] leading-relaxed text-slate-400 [@media(max-height:820px)]:hidden">
-          Work on several computers side by side. Chat, files and a terminal sit next to every screen, and the customer stays in control.
+          Work on several computers side by side. Chat, files and a terminal sit next to every screen, and team members can always see when they're being viewed.
         </p>
       </div>
 
@@ -95,8 +95,8 @@ function ProductPanel() {
 
       <ol className="relative mt-auto grid grid-cols-3 gap-6 border-t border-white/[0.07] pt-6">
         {[
-          ['Consent first', 'Nothing is shared until the customer clicks Allow.'],
-          ['Always visible', 'A banner shows the customer who is connected.'],
+          ['Consent first', 'Nothing is shared until the team member clicks Allow.'],
+          ['Always visible', 'A banner shows the team member who is connected.'],
           ['Fully audited', 'Every connection, file and command is logged.'],
         ].map(([title, text], i) => (
           <li key={title}>
@@ -157,7 +157,7 @@ function SessionWindowMock() {
       <div className="flex">
         {/* remote screen */}
         <div className="relative aspect-[16/10] flex-1 overflow-hidden bg-[radial-gradient(120%_90%_at_70%_110%,#1d6e8c_0%,#13355c_45%,#0d1a33_100%)]">
-          {/* customer's banner: always shown while someone is connected */}
+          {/* team member's banner: always shown while someone is connected */}
           <div className="absolute top-2 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-md bg-[#dc2626] py-1 pr-1 pl-2 text-[9.5px] font-medium whitespace-nowrap text-white shadow-lg">
             <span className="size-1.5 rounded-full bg-white motion-safe:animate-pulse" />
             Ama B. is connected

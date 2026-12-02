@@ -51,7 +51,7 @@ computers side by side.
 cd server
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m app.cli create-user --email you@example.com --name "Your Name" --admin
-.venv/bin/uvicorn app.main:app --reload --port 8010
+.venv/bin/uvicorn app.main:app --reload --port 8010 --ws-ping-interval 10 --ws-ping-timeout 10
 
 # 2. Console  (http://localhost:5173)
 cd web
@@ -78,7 +78,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 6. Build the connectors and copy them to `RT_DOWNLOADS_DIR`; they then show on `/join`
    (see "Building the connector" below).
 
-Run the server with **one worker**: live sessions are held in memory. The server trusts the
+Run the server with **one worker**: live sessions are held in memory. The `--ws-ping-*` options make a computer that loses its network show as offline (and its window close) within about 20 seconds. The server trusts the
 `X-Real-IP` header for audit and rate limits, so only expose it through nginx (it binds to 127.0.0.1).
 
 ## Building the connector

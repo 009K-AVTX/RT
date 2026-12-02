@@ -49,6 +49,11 @@ export default function SessionWindow() {
   const [ended, setEnded] = useState<string | null>(null)
   // Set when the session ends while this window is open: the window then closes by itself.
   const [autoClose, setAutoClose] = useState(false)
+  // An added computer that drops offline after being on screen: the window closes by itself.
+  const [wentOffline, setWentOffline] = useState(false)
+  const [keepOpen, setKeepOpen] = useState(false)
+  const wasLiveRef = useRef(false)
+  const modeRef = useRef<string | null>(null)
   const [monitors, setMonitors] = useState<Monitor[]>([])
   const [monitor, setMonitor] = useState(0)
   const [canControl, setCanControl] = useState(true)
@@ -102,10 +107,14 @@ export default function SessionWindow() {
       switch (m.type) {
         case 'hello':
           setAgentConnected(!!m.agent_connected)
+          wasLiveRef.current = !!m.agent_connected
           setConsent(!!m.consent)
           if (m.info) setInfo(m.info as GuestInfo)
           break
         case 'agent_status':
+          if (m.connected) setWentOffline(false)
+          else if (wasLiveRef.current && modeRef.current === 'unattended') setWentOffline(true)
+          wasLiveRef.current = !!m.connected
           setAgentConnected(!!m.connected)
           setConsent(!!m.consent)
           setDeclined(!!m.declined)
@@ -125,7 +134,7 @@ export default function SessionWindow() {
           break
         case 'chat': {
           const from = (m.from as string) === 'guest' ? 'guest' : 'technician'
-          setChat((c) => [...c, { from, name: from === 'guest' ? 'Customer' : (m.name as string), text: m.text as string, at: Date.now() }])
+          setChat((c) => [...c, { from, name: from === 'guest' ? 'Team member' : (m.name as string), text: m.text as string, at: Date.now() }])
           if (panelRef.current !== 'chat') setUnread((u) => u + 1)
           break
         }
@@ -136,7 +145,7 @@ export default function SessionWindow() {
           setWarning(m.message as string)
           break
         case 'guest_ended':
-          setEnded('The customer ended the session')
+          setEnded('The team member ended the session')
           setAutoClose(true)
           notifyChanged()
           break
@@ -164,6 +173,7 @@ export default function SessionWindow() {
   useEffect(() => {
     api<SupportSession>(`/sessions/${id}`).then((s) => {
       setSession(s)
+      modeRef.current = s.mode
       setInfo((i) => (i.hostname ? i : s.guest_info))
       if (s.ended_at) setEnded('This session has ended')
     }).catch(() => setEnded('Session not found'))
@@ -333,7 +343,7 @@ export default function SessionWindow() {
       window.close()
       return
     }
-    if (!confirm('End this session? The customer will be disconnected and the code stops working.')) return
+    if (!confirm('End this session? The team member will be disconnected and the code stops working.')) return
     await post(`/sessions/${id}/end`)
     notifyChanged()
     window.close()
@@ -353,6 +363,14 @@ export default function SessionWindow() {
     return () => window.clearTimeout(t)
   }, [autoClose])
 
+  // Offline: wait a few seconds in case it is a short network blip, then close. The
+  // console opens a new window when the computer comes back online.
+  useEffect(() => {
+    if (!wentOffline || keepOpen) return
+    const t = window.setTimeout(() => window.close(), 4000)
+    return () => window.clearTimeout(t)
+  }, [wentOffline, keepOpen])
+
   // ---- render ------------------------------------------------------------------------
   let overlay: React.ReactNode = null
   if (ended) overlay = autoClose
@@ -360,11 +378,12 @@ export default function SessionWindow() {
     : <Overlay tone="idle" icon={<IconCheck />} title={ended} action={<button className="btn-primary" onClick={() => window.close()}>Close window</button>} />
   else if (conn === 'unauthorized') overlay = <Overlay tone="danger" icon={<IconShield />} title="Your sign-in has expired" action={<a className="btn-primary" href={`/login?next=/session/${id}`}>Sign in again</a>} />
   else if (conn !== 'open') overlay = <Overlay tone="accent" waiting title="Connecting to the server" sub="This usually takes a second." />
+  else if (!agentConnected && wentOffline && !keepOpen) overlay = <Overlay tone="idle" waiting title={`${info.hostname || session?.name || 'This computer'} went offline`} sub="Closing this window. It opens again when the computer is back online." action={<button className="btn-secondary" onClick={() => setKeepOpen(true)}>Keep window open</button>} />
   else if (!agentConnected) overlay = session?.mode === 'unattended'
     ? <Overlay tone="idle" waiting title="The computer is offline" sub="It connects automatically as soon as it is back online." />
-    : <Overlay tone="accent" waiting title="Waiting for the customer" sub={session?.code ? 'They need to run the connector and enter the code.' : undefined} code={session?.code ?? undefined} />
-  else if (declined) overlay = <Overlay tone="danger" icon={<IconX />} title="The customer refused the connection" sub="Nothing was shared. Create a new session if they want to try again." />
-  else if (!consent) overlay = <Overlay tone="warn" waiting title="Waiting for the customer to allow access" sub="They see a prompt asking to let you view and control their computer." />
+    : <Overlay tone="accent" waiting title="Waiting for the team member" sub={session?.code ? 'They need to run the connector and enter the code.' : undefined} code={session?.code ?? undefined} />
+  else if (declined) overlay = <Overlay tone="danger" icon={<IconX />} title="The team member refused the connection" sub="Nothing was shared. Create a new session if they want to try again." />
+  else if (!consent) overlay = <Overlay tone="warn" waiting title="Waiting for the team member to allow access" sub="They see a prompt asking to let you view and control their computer." />
   else if (!frameSize) overlay = <Overlay tone="ok" waiting title="Starting screen…" />
 
   const latencyTone = metrics.latency < 80 ? 'text-ok' : metrics.latency < 200 ? 'text-warn' : 'text-danger'
@@ -518,7 +537,7 @@ export default function SessionWindow() {
         {panel && (
           <div className="animate-fade flex w-[380px] shrink-0 flex-col border-l border-line bg-surface">
             <div className="flex h-11 items-center justify-between border-b border-line pr-2 pl-4">
-              <span className="text-[13px] font-semibold">{{ chat: 'Chat with customer', files: 'Files', terminal: 'Terminal', info: 'Computer' }[panel]}</span>
+              <span className="text-[13px] font-semibold">{{ chat: 'Chat with team member', files: 'Files', terminal: 'Terminal', info: 'Computer' }[panel]}</span>
               <button className="btn-ghost btn-icon h-7 w-7" onClick={() => setPanel(null)}><IconX /></button>
             </div>
             <div className="min-h-0 flex-1">

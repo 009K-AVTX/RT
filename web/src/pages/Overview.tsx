@@ -68,7 +68,7 @@ export default function Overview({ setDialog }: { setDialog: (d: Dialog) => void
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Stat icon={<IconActivity />} label="Live now" value={stats.live} hint="Sessions with a technician on screen" tone="accent" loading={!loaded} />
-        <Stat icon={<IconHeadset />} label="Customers connected" value={stats.ready} hint={`${stats.waiting} code${stats.waiting === 1 ? '' : 's'} not used yet`} tone="ok" loading={!loaded} />
+        <Stat icon={<IconHeadset />} label="Team members connected" value={stats.ready} hint={`${stats.waiting} code${stats.waiting === 1 ? '' : 's'} not used yet`} tone="ok" loading={!loaded} />
         <Stat icon={<IconWifi />} label="Computers online" value={stats.computers ? `${stats.online}/${stats.computers}` : '0'} hint="Unattended access" tone="sky" loading={!loaded} />
         <Stat icon={<IconClock />} label="Sessions today" value={stats.today} hint="Attended sessions created" tone="amber" loading={!loaded} />
       </div>
@@ -78,14 +78,14 @@ export default function Overview({ setDialog }: { setDialog: (d: Dialog) => void
           <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
             <div>
               <h2 className="text-[14px] font-semibold text-fg">Ready for you</h2>
-              <p className="text-xs text-muted">Customers who are connected, and sessions in progress</p>
+              <p className="text-xs text-muted">Team members who are connected, and sessions in progress</p>
             </div>
             <Link to="/sessions" className="btn-ghost btn-sm">All sessions<IconArrowRight /></Link>
           </div>
           {attention.length === 0 ? (
             <Empty icon={<IconHeadset />} title="Nobody is waiting"
               action={<button className="btn-primary" onClick={() => setDialog('session')}><IconPlus />New session</button>}>
-              When a customer joins with their code, they show up here.
+              When a team member joins with their code, they show up here.
             </Empty>
           ) : (
             <ul className="divide-y divide-line">

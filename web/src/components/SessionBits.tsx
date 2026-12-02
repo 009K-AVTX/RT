@@ -35,7 +35,7 @@ export function useEndSession() {
       await post(`/devices/${s.device.id}/remove`)
       toast(`${s.name} removed`)
     } else {
-      if (!confirm(`End “${s.name}”? The customer is disconnected and the code stops working.`)) return false
+      if (!confirm(`End “${s.name}”? The team member is disconnected and the code stops working.`)) return false
       await post(`/sessions/${s.id}/end`)
       toast('Session ended')
     }
@@ -56,7 +56,7 @@ export function SessionMenu({ s, onDetails }: { s: SupportSession; onDetails?: (
         <div onClick={(e) => e.stopPropagation()}>
           {onDetails && <MenuItem onClick={() => { close(); onDetails() }}>Details & notes</MenuItem>}
           {s.code && !s.ended_at && (
-            <MenuItem onClick={async () => { close(); await navigator.clipboard.writeText(joinUrl(s.code!)); toast('Link copied') }}><IconCopy />Copy customer link</MenuItem>
+            <MenuItem onClick={async () => { close(); await navigator.clipboard.writeText(joinUrl(s.code!)); toast('Link copied') }}><IconCopy />Copy team member link</MenuItem>
           )}
           {!s.ended_at && (
             <MenuItem danger onClick={() => { close(); end(s) }}>
@@ -74,15 +74,15 @@ type AuditRow = { at: string; action: string; user: string; detail: string; ip: 
 export const ACTION_LABELS: Record<string, string> = {
   session_created: 'created the session',
   agent_connected: 'Computer connected',
-  consent_granted: 'Customer allowed access',
-  consent_declined: 'Customer refused access',
+  consent_granted: 'Team member allowed access',
+  consent_declined: 'Team member refused access',
   operator_joined: 'opened the screen',
   operator_left: 'closed the screen',
   term_open: 'opened a terminal',
   fs_download: 'downloaded a file',
   fs_upload_begin: 'uploaded a file',
   session_ended: 'ended the session',
-  guest_ended_session: 'Customer ended the session',
+  guest_ended_session: 'Team member ended the session',
 }
 
 export function Drawer({ s, onClose }: { s: SupportSession; onClose: () => void }) {
@@ -151,7 +151,7 @@ export function Drawer({ s, onClose }: { s: SupportSession; onClose: () => void 
               onBlur={() => name.trim() && name !== s.name && save({ name })} />
           </div>
 
-          {s.code && !s.ended_at && <CopyField label="Customer link" value={joinUrl(s.code)} hint={`Code ${s.code}${s.expires_at ? ` · expires ${dateTime(s.expires_at)}` : ''}`} />}
+          {s.code && !s.ended_at && <CopyField label="Team member link" value={joinUrl(s.code)} hint={`Code ${s.code}${s.expires_at ? ` · expires ${dateTime(s.expires_at)}` : ''}`} />}
 
           <div>
             <div className="eyebrow mb-2">Computer</div>

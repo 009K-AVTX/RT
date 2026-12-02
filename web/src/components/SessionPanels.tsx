@@ -22,7 +22,7 @@ export function ChatPanel({ lines, onSend, disabled }: { lines: ChatLine[]; onSe
   return (
     <div className="flex h-full flex-col">
       <div className="flex-1 space-y-2 overflow-auto p-3">
-        {lines.length === 0 && <p className="text-sm text-muted">Messages you send appear in a chat window on the customer's screen.</p>}
+        {lines.length === 0 && <p className="text-sm text-muted">Messages you send appear in a chat window on the team member's screen.</p>}
         {lines.map((l, i) => (
           <div key={i} className={l.from === 'me' ? 'text-right' : ''}>
             {l.from === 'system' ? (
@@ -40,7 +40,7 @@ export function ChatPanel({ lines, onSend, disabled }: { lines: ChatLine[]; onSe
       <form className="flex gap-2 border-t border-line p-3"
         onSubmit={(e) => { e.preventDefault(); if (text.trim()) { onSend(text.trim()); setText('') } }}>
         <input className="flex-1 rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm text-white outline-none focus:border-accent"
-          placeholder={disabled ? 'Customer not connected' : 'Message the customer…'} value={text} disabled={disabled} onChange={(e) => setText(e.target.value)} />
+          placeholder={disabled ? 'Team member not connected' : 'Message the team member…'} value={text} disabled={disabled} onChange={(e) => setText(e.target.value)} />
         <button className="btn-primary" disabled={disabled}>Send</button>
       </form>
     </div>
@@ -156,7 +156,7 @@ export function FilesPanel({ socket, bus, enabled }: { socket: SessionSocket; bu
     }
   }
 
-  if (!enabled) return <p className="p-4 text-sm text-muted">Files are available once the customer is connected.</p>
+  if (!enabled) return <p className="p-4 text-sm text-muted">Files are available once the team member is connected.</p>
 
   return (
     <div className={`flex h-full flex-col text-sm ${dragging ? 'ring-2 ring-accent ring-inset' : ''}`}
@@ -258,7 +258,7 @@ export function TerminalPanel({ socket, bus, enabled, os }: { socket: SessionSoc
     }
   }, [enabled, socket, bus, generation])
 
-  if (!enabled) return <p className="p-4 text-sm text-muted">The terminal is available once the customer is connected.</p>
+  if (!enabled) return <p className="p-4 text-sm text-muted">The terminal is available once the team member is connected.</p>
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between border-b border-line px-3 py-2 text-xs text-muted">

@@ -32,7 +32,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     reload()
-    const t = window.setInterval(() => !document.hidden && reload(), 4000)
+    // Keep polling while the console is in the background: windows for team computers
+    // that come online open from here (see autoOpen.ts).
+    const t = window.setInterval(() => reload(), 4000)
     const onVis = () => !document.hidden && reload()
     document.addEventListener('visibilitychange', onVis)
     return () => { window.clearInterval(t); document.removeEventListener('visibilitychange', onVis) }
@@ -94,7 +96,7 @@ export function statusOf(s: SupportSession): { tone: Tone; label: string; pulse?
   if (isExpired(s)) return { tone: 'idle', label: 'Expired' }
   if (s.guest_connected && s.consent && s.operators > 0) return { tone: 'accent', label: 'In session', pulse: true }
   if (s.guest_connected && s.consent) return { tone: 'ok', label: 'Connected', pulse: true }
-  if (s.guest_connected) return { tone: 'warn', label: 'Asking customer', pulse: true }
+  if (s.guest_connected) return { tone: 'warn', label: 'Asking team member', pulse: true }
   return { tone: 'idle', label: 'Waiting' }
 }
 

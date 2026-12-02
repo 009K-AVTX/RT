@@ -64,13 +64,13 @@ export default function Sessions({ setDialog }: { setDialog: (d: Dialog) => void
 
   return (
     <div className="mx-auto max-w-[1280px] p-8">
-      <PageHeader title="Support sessions" description="One-time codes for customers who need help right now.">
+      <PageHeader title="Support sessions" description="One-time codes for team members who need help right now.">
         <button className="btn-primary" onClick={() => setDialog('session')}><IconPlus />New session</button>
       </PageHeader>
 
       <div className="mb-5 flex flex-wrap items-center gap-3">
         <div className="flex gap-1 rounded-lg bg-surface-2 p-1">
-          {([['all', 'All'], ['connected', 'Connected'], ['waiting', 'Waiting for customer']] as const).map(([k, label]) => (
+          {([['all', 'All'], ['connected', 'Connected'], ['waiting', 'Waiting for team member']] as const).map(([k, label]) => (
             <button key={k} onClick={() => setFilter(k)}
               className={`flex h-7 items-center gap-2 rounded-md px-3 text-[13px] font-medium transition ${filter === k ? 'bg-surface text-fg shadow-card' : 'text-muted hover:text-fg'}`}>
               {label}<span className="text-[11px] text-muted tabular-nums">{counts[k]}</span>
@@ -90,7 +90,7 @@ export default function Sessions({ setDialog }: { setDialog: (d: Dialog) => void
           {query || filter !== 'all'
             ? <Empty icon={<IconSearch />} title="No matching sessions">Try a different search or filter.</Empty>
             : <Empty icon={<IconHeadset />} title="No open sessions" action={<button className="btn-primary" onClick={() => setDialog('session')}><IconPlus />New session</button>}>
-                Create a session and send the customer the code or link. They connect in under a minute.
+                Create a session and send the team member the code or link. They connect in under a minute.
               </Empty>}
         </div>
       ) : view === 'grid' ? (

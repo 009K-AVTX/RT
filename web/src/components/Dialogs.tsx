@@ -29,7 +29,7 @@ export function NewSessionDialog({ onClose, onCreated }: { onClose: () => void; 
     const invite = `Hi, to let me help you remotely:\n1. Open ${link}\n2. Download and run the connector\n3. Enter the code ${created.code} and click Allow\nYou can end the session at any time.`
     const copy = async (text: string, msg: string) => { await navigator.clipboard.writeText(text); toast(msg) }
     return (
-      <Modal title="Session ready" description="Share the code or the link with your customer." onClose={onClose}>
+      <Modal title="Session ready" description="Share the code or the link with your team member." onClose={onClose}>
         <div className="space-y-5">
           <div className="rounded-xl border border-line bg-surface-2/60 p-5 text-center">
             <div className="eyebrow">Session code</div>
@@ -48,7 +48,7 @@ export function NewSessionDialog({ onClose, onCreated }: { onClose: () => void; 
           <CopyField value={link} />
           <div className="flex items-start gap-3 rounded-xl bg-accent-soft p-4 text-[13px] text-fg-2">
             <IconShield className="mt-0.5 size-4 shrink-0 text-accent" />
-            <span>The customer is asked to allow the connection. Once they do, the session shows <b className="text-fg">Connected</b> and you can open it in its own window.</span>
+            <span>The team member is asked to allow the connection. Once they do, the session shows <b className="text-fg">Connected</b> and you can open it in its own window.</span>
           </div>
           <div className="flex justify-end"><button className="btn-primary" onClick={onClose}>Done</button></div>
         </div>
