@@ -8,7 +8,7 @@ computers side by side.
 | Part | Stack | Folder |
 |---|---|---|
 | Web console | React 19 + TypeScript, Vite, Tailwind CSS, xterm.js | `web/` |
-| Server | Python 3.11+, FastAPI, SQLAlchemy (SQLite in dev, PostgreSQL in production) | `server/` |
+| Server | Python 3.10+, FastAPI, SQLAlchemy (SQLite in dev, PostgreSQL in production) | `server/` |
 | Agent ("connector") | Python, mss (capture), Pillow + numpy (JPEG tiles), pynput (input), tkinter (prompts) | `agent/` |
 | Proxy | nginx (TLS, WebSocket upgrade) | `deploy/` |
 
@@ -66,17 +66,33 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 #   --console  text prompts instead of windows (headless machines)
 ```
 
-## Production
+## Production (one VPS)
 
-1. Server on Ubuntu with nginx: copy the repo to `/opt/rt`, create the venv, build the
-   console (`cd web && npm ci && npm run build`).
-2. `deploy/rt-server.env.example` → `/etc/rt-server.env` (set `RT_SECRET_KEY`, the database URL and `RT_ORG_NAME`).
-   For PostgreSQL also `pip install "psycopg[binary]"`.
-3. `deploy/rt-server.service` → `/etc/systemd/system/`, then `systemctl enable --now rt-server`.
-4. `deploy/nginx.conf` → nginx, replace `support.example.com`, run `certbot --nginx`.
-5. Create the first admin: `sudo -u rt /opt/rt/server/.venv/bin/python -m app.cli create-user --email … --name … --admin`.
-6. Build the connectors and copy them to `RT_DOWNLOADS_DIR`; they then show on `/join`
-   (see "Building the connector" below).
+Console, server and PostgreSQL all run on one Ubuntu 22.04 / 24.04 VPS behind nginx, on one
+domain. `deploy/install.sh` does the whole setup.
+
+1. Point the domain (e.g. `rt.example.com`) at the VPS with a DNS **A record**.
+2. On the VPS:
+   ```bash
+   sudo git clone https://github.com/009K-AVTX/RT.git /opt/rt
+   sudo DOMAIN=rt.example.com EMAIL=you@example.com ORG_NAME="Your Company" bash /opt/rt/deploy/install.sh
+   ```
+   It installs Python, Node.js 22, nginx, certbot and PostgreSQL; creates the `rt` user, the
+   `rt` database and `/etc/rt-server.env` (generated secret key and database password);
+   builds the console; starts the `rt-server` service; configures nginx and gets the HTTPS
+   certificate; and schedules a daily database backup (`/var/lib/rt-server/backups`, 14 days).
+3. Create the first admin (the script prints this command; it asks for the password):
+   ```bash
+   sudo -u rt bash -c 'set -a; . /etc/rt-server.env; cd /opt/rt/server && .venv/bin/python -m app.cli create-user --email you@example.com --name "Admin" --admin'
+   ```
+4. Build the connectors with `https://rt.example.com` (see "Building the connector" below)
+   and copy them into `/var/lib/rt-server/downloads/`; they then show on `/join`.
+
+**Updating** to the latest code on GitHub: `sudo bash /opt/rt/deploy/update.sh`. Open sessions
+drop for a few seconds; team computers reconnect by themselves.
+
+**Logs:** `journalctl -u rt-server -f`. **Restore a backup:**
+`gunzip -c /var/lib/rt-server/backups/rt-DATE.sql.gz | sudo -u postgres psql rt`.
 
 Run the server with **one worker**: live sessions are held in memory. The `--ws-ping-*` options make a computer that loses its network show as offline (and its window close) within about 20 seconds. The server trusts the
 `X-Real-IP` header for audit and rate limits, so only expose it through nginx (it binds to 127.0.0.1).

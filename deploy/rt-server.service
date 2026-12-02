@@ -1,6 +1,7 @@
 [Unit]
 Description=RT remote support server
 After=network.target postgresql.service
+Wants=postgresql.service
 
 [Service]
 User=rt
