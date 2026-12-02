@@ -47,6 +47,8 @@ export default function SessionWindow() {
   const [consent, setConsent] = useState(false)
   const [declined, setDeclined] = useState(false)
   const [ended, setEnded] = useState<string | null>(null)
+  // Set when the session ends while this window is open: the window then closes by itself.
+  const [autoClose, setAutoClose] = useState(false)
   const [monitors, setMonitors] = useState<Monitor[]>([])
   const [monitor, setMonitor] = useState(0)
   const [canControl, setCanControl] = useState(true)
@@ -88,7 +90,7 @@ export default function SessionWindow() {
   const socket = useMemo(() => new SessionSocket(id, {
     onState: (s) => {
       setConn(s)
-      if (s === 'ended') setEnded((e) => e ?? 'This session has ended')
+      if (s === 'ended') { setEnded((e) => e ?? 'This session has ended'); setAutoClose(true) }
     },
     onFrame: (buf) => {
       decoderRef.current?.push(buf, (size) => {
@@ -135,10 +137,12 @@ export default function SessionWindow() {
           break
         case 'guest_ended':
           setEnded('The customer ended the session')
+          setAutoClose(true)
           notifyChanged()
           break
         case 'session_ended':
           setEnded('This session was ended')
+          setAutoClose(true)
           break
         case 'error':
           if (!m.req) flash(m.message as string)
@@ -340,9 +344,20 @@ export default function SessionWindow() {
     if (p === 'chat') setUnread(0)
   }
 
+  // ---- close by itself when the session ends ------------------------------------------
+  // A short pause shows why, then the window goes away like a closed app. Browsers only
+  // let a page close windows it opened, so a session opened by typing the URL stays open.
+  useEffect(() => {
+    if (!autoClose) return
+    const t = window.setTimeout(() => window.close(), 2000)
+    return () => window.clearTimeout(t)
+  }, [autoClose])
+
   // ---- render ------------------------------------------------------------------------
   let overlay: React.ReactNode = null
-  if (ended) overlay = <Overlay tone="idle" icon={<IconCheck />} title={ended} action={<button className="btn-primary" onClick={() => window.close()}>Close window</button>} />
+  if (ended) overlay = autoClose
+    ? <Overlay tone="idle" icon={<IconCheck />} title={ended} sub="Closing this window…" action={<button className="btn-secondary" onClick={() => setAutoClose(false)}>Keep window open</button>} />
+    : <Overlay tone="idle" icon={<IconCheck />} title={ended} action={<button className="btn-primary" onClick={() => window.close()}>Close window</button>} />
   else if (conn === 'unauthorized') overlay = <Overlay tone="danger" icon={<IconShield />} title="Your sign-in has expired" action={<a className="btn-primary" href={`/login?next=/session/${id}`}>Sign in again</a>} />
   else if (conn !== 'open') overlay = <Overlay tone="accent" waiting title="Connecting to the server" sub="This usually takes a second." />
   else if (!agentConnected) overlay = session?.mode === 'unattended'
