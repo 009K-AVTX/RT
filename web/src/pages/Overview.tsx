@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import type { Dialog } from '../components/AppShell'
 import { IconActivity, IconArrowRight, IconClock, IconHeadset, IconPlus, IconServer, IconWifi } from '../components/Icons'
 import { ACTION_LABELS, ConnectButton, Drawer } from '../components/SessionBits'
-import { Avatar, Badge, Empty, OsIcon } from '../components/ui'
+import { Avatar, Badge, Empty, Modal, OsIcon } from '../components/ui'
 import { type SupportSession, api, getUser } from '../lib/api'
 import { ago } from '../lib/format'
 import { computerName, isActive, statusOf, useStore } from '../lib/store'
@@ -19,6 +19,7 @@ export default function Overview({ setDialog }: { setDialog: (d: Dialog) => void
   const { sessions, loaded } = useStore()
   const [activity, setActivity] = useState<Activity[] | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
+  const [allActivity, setAllActivity] = useState(false)
   const user = getUser()
 
   useEffect(() => {
@@ -73,7 +74,7 @@ export default function Overview({ setDialog }: { setDialog: (d: Dialog) => void
         <Stat icon={<IconClock />} label="Sessions today" value={stats.today} hint="Attended sessions created" tone="amber" loading={!loaded} />
       </div>
 
-      <div className="mt-6 grid items-start gap-6 lg:grid-cols-[1.35fr_1fr]">
+      <div className="mt-6 grid gap-6 lg:grid-cols-[1.35fr_1fr] lg:items-stretch">
         <section className="card overflow-hidden">
           <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
             <div>
@@ -107,7 +108,8 @@ export default function Overview({ setDialog }: { setDialog: (d: Dialog) => void
           )}
         </section>
 
-        <section className="card overflow-hidden">
+        {/* Same height as the card beside it: what doesn't fit fades out, "View more" opens the rest. */}
+        <section className="card flex flex-col overflow-hidden">
           <div className="border-b border-line px-5 py-3.5">
             <h2 className="text-[14px] font-semibold text-fg">Recent activity</h2>
             <p className="text-xs text-muted">Everything is recorded in the audit log</p>
@@ -117,25 +119,22 @@ export default function Overview({ setDialog }: { setDialog: (d: Dialog) => void
           ) : activity.length === 0 ? (
             <Empty icon={<IconActivity />} title="No activity yet">Sign-ins, connections and file transfers will appear here.</Empty>
           ) : (
-            <ol className="space-y-0.5 p-2">
-              {activity.map((a, i) => (
-                <li key={i} className="flex cursor-pointer items-start gap-3 rounded-lg px-3 py-2 hover:bg-surface-2/60" onClick={() => setSelected(a.session_id)}>
-                  {a.user ? <Avatar name={a.user} size={26} /> : <span className="grid size-[26px] shrink-0 place-items-center rounded-full bg-surface-2"><span className="size-1.5 rounded-full bg-muted" /></span>}
-                  <div className="min-w-0 flex-1 text-[13px] leading-snug">
-                    <div className="text-fg-2">
-                      {a.user && <b className="font-medium text-fg">{a.user} </b>}
-                      {ACTION_LABELS[a.action] ?? a.action}
-                      <span className="text-muted"> · {a.session}</span>
-                    </div>
-                    <div className="text-[11.5px] text-muted">{ago(a.at)}</div>
-                  </div>
-                </li>
-              ))}
-            </ol>
+            <>
+              <div className="relative min-h-[280px] flex-1">
+                <div className="absolute inset-0 overflow-hidden [mask-image:linear-gradient(to_bottom,black_78%,transparent)]">
+                  <ActivityList items={activity} onOpen={setSelected} />
+                </div>
+              </div>
+              <button onClick={() => setAllActivity(true)}
+                className="flex items-center justify-center gap-1.5 border-t border-line py-3 text-[13px] font-medium text-fg-2 transition hover:bg-surface-2/60 hover:text-fg">
+                View more<IconArrowRight className="size-3.5" />
+              </button>
+            </>
           )}
         </section>
       </div>
 
+      {allActivity && <AllActivity onClose={() => setAllActivity(false)} onOpen={(id) => { setAllActivity(false); setSelected(id) }} />}
       {selectedSession && <Drawer s={selectedSession} onClose={() => setSelected(null)} />}
     </div>
   )
@@ -158,5 +157,39 @@ function Stat({ icon, label, value, hint, tone, loading }: { icon: React.ReactNo
       {loading ? <div className="skeleton mt-3 h-8 w-16" /> : <div className="mt-2 text-[30px] font-semibold tracking-tight text-fg tabular-nums">{value}</div>}
       <div className="mt-0.5 text-xs text-muted">{hint}</div>
     </div>
+  )
+}
+
+function ActivityList({ items, onOpen }: { items: Activity[]; onOpen: (sessionId: number) => void }) {
+  return (
+    <ol className="space-y-0.5 p-2">
+      {items.map((a, i) => (
+        <li key={i} className="flex cursor-pointer items-start gap-3 rounded-lg px-3 py-2 hover:bg-surface-2/60" onClick={() => onOpen(a.session_id)}>
+          {a.user ? <Avatar name={a.user} size={26} /> : <span className="grid size-[26px] shrink-0 place-items-center rounded-full bg-surface-2"><span className="size-1.5 rounded-full bg-muted" /></span>}
+          <div className="min-w-0 flex-1 text-[13px] leading-snug">
+            <div className="text-fg-2">
+              {a.user && <b className="font-medium text-fg">{a.user} </b>}
+              {ACTION_LABELS[a.action] ?? a.action}
+              <span className="text-muted"> · {a.session}</span>
+            </div>
+            <div className="text-[11.5px] text-muted">{ago(a.at)}</div>
+          </div>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+function AllActivity({ onClose, onOpen }: { onClose: () => void; onOpen: (sessionId: number) => void }) {
+  const [items, setItems] = useState<Activity[] | null>(null)
+  useEffect(() => { api<Activity[]>('/activity?limit=200').then(setItems).catch(() => setItems([])) }, [])
+  return (
+    <Modal title="All activity" description="The latest 200 events across every session and computer." onClose={onClose} width="max-w-xl">
+      <div className="-mx-4 -mb-2 max-h-[65vh] overflow-y-auto">
+        {items === null
+          ? <div className="space-y-3 px-4">{[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="skeleton h-8" />)}</div>
+          : <ActivityList items={items} onOpen={onOpen} />}
+      </div>
+    </Modal>
   )
 }
