@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { Logo } from '../components/AppShell'
 import { IconArrowRight, IconCheck, IconDownload, IconShield } from '../components/Icons'
 import { Avatar, OsIcon } from '../components/ui'
+import { apiUrl } from '../lib/api'
 import { bytes } from '../lib/format'
 
 type Lookup = { code: string; technician: string; org: string; connected: boolean }
@@ -35,7 +36,7 @@ export default function Join() {
   const code = chars.join('')
 
   useEffect(() => {
-    fetch('/api/connector').then((r) => r.json()).then((b) => { setBuilds(b.builds ?? []); if (b.org) setOrg(b.org) }).catch(() => setBuilds([]))
+    fetch(apiUrl('/api/connector')).then((r) => r.json()).then((b) => { setBuilds(b.builds ?? []); if (b.org) setOrg(b.org) }).catch(() => setBuilds([]))
   }, [])
 
   const lookup = useCallback(async (c: string) => {
@@ -44,7 +45,7 @@ export default function Join() {
     setBusy(true)
     setError(null)
     try {
-      const r = await fetch(`/api/connector/session/${encodeURIComponent(clean)}`)
+      const r = await fetch(apiUrl(`/api/connector/session/${encodeURIComponent(clean)}`))
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? 'That session code is not valid')
       setSession(await r.json())
     } catch (err) {
@@ -61,7 +62,7 @@ export default function Join() {
     if (!session || session.connected) return
     const t = window.setInterval(() => {
       if (document.hidden) return
-      fetch(`/api/connector/session/${encodeURIComponent(session.code)}`).then((r) => (r.ok ? r.json() : null)).then((s) => s && setSession(s)).catch(() => undefined)
+      fetch(apiUrl(`/api/connector/session/${encodeURIComponent(session.code)}`)).then((r) => (r.ok ? r.json() : null)).then((s) => s && setSession(s)).catch(() => undefined)
     }, 4000)
     return () => window.clearInterval(t)
   }, [session])
@@ -144,13 +145,13 @@ export default function Join() {
                   ) : (
                     <div className="space-y-2">
                       {primary && (
-                        <a href={primary.url} onClick={() => setDownloaded(true)} className="btn-primary h-11 w-full text-[14px]">
+                        <a href={apiUrl(primary.url)} onClick={() => setDownloaded(true)} className="btn-primary h-11 w-full text-[14px]">
                           <IconDownload />Download for {OS_LABEL[primary.os]}<span className="ml-1 font-normal opacity-75">· {bytes(primary.size)}</span>
                         </a>
                       )}
                       <div className="flex flex-wrap gap-2">
                         {sorted.filter((b) => b !== primary).map((b) => (
-                          <a key={b.filename} href={b.url} onClick={() => setDownloaded(true)} className="btn-ghost btn-sm">
+                          <a key={b.filename} href={apiUrl(b.url)} onClick={() => setDownloaded(true)} className="btn-ghost btn-sm">
                             <OsIcon os={b.os === 'mac' ? 'darwin' : b.os} className="size-3.5" />{OS_LABEL[b.os]}
                           </a>
                         ))}

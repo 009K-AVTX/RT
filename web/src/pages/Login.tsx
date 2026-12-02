@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Logo } from '../components/AppShell'
-import { IconArrowRight, IconExternal, IconShield, IconTerminal } from '../components/Icons'
+import { IconArrowRight, IconExternal } from '../components/Icons'
 import { type User, post, setAuth } from '../lib/api'
 
 export default function Login() {
@@ -31,31 +31,7 @@ export default function Login() {
   return (
     <div className="grid min-h-full bg-bg lg:grid-cols-[1.1fr_1fr]">
       {/* product panel */}
-      <div className="relative hidden overflow-hidden bg-[#07090f] lg:flex lg:flex-col lg:justify-between lg:p-12">
-        <div className="pointer-events-none absolute -top-40 -left-40 size-[620px] rounded-full bg-[#5b5bf6]/25 blur-[120px]" />
-        <div className="pointer-events-none absolute -right-32 bottom-[-180px] size-[520px] rounded-full bg-[#10b981]/15 blur-[120px]" />
-        <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(rgb(255_255_255/0.035)_1px,transparent_1px),linear-gradient(90deg,rgb(255_255_255/0.035)_1px,transparent_1px)] bg-[size:44px_44px] [mask-image:radial-gradient(ellipse_at_center,black_30%,transparent_75%)]" />
-
-        <div className="relative flex items-center gap-3 text-white">
-          <Logo size={34} />
-          <span className="text-[15px] font-semibold tracking-tight">Remote Support</span>
-        </div>
-
-        <div className="relative">
-          <h2 className="max-w-md text-[34px] leading-[1.15] font-semibold tracking-tight text-white">
-            Fix any computer,<br /><span className="bg-gradient-to-r from-[#a5a5ff] to-[#6ee7b7] bg-clip-text text-transparent">from anywhere.</span>
-          </h2>
-          <p className="mt-4 max-w-md text-[15px] leading-relaxed text-slate-400">
-            Every session opens in its own window. Work on several computers side by side, with chat, files and a terminal one click away.
-          </p>
-          <MockWindows />
-        </div>
-
-        <div className="relative flex gap-6 text-[13px] text-slate-400">
-          <span className="flex items-center gap-2"><IconShield className="size-4 text-emerald-400" />Customer consent on every session</span>
-          <span className="flex items-center gap-2"><IconTerminal className="size-4 text-[#a5a5ff]" />Full audit trail</span>
-        </div>
-      </div>
+      <ProductPanel />
 
       {/* form */}
       <div className="flex items-center justify-center p-6 sm:p-12">
@@ -90,31 +66,171 @@ export default function Login() {
   )
 }
 
-/** Decorative preview of two session windows side by side. Pure CSS, no screenshots. */
-function MockWindows() {
+/* ------------------------------------------------------------------ product panel ---- */
+/* Decorative, pure CSS: a session window and the session queue, as the product looks. */
+
+function ProductPanel() {
   return (
-    <div className="relative mt-10 h-[260px] max-w-[520px]">
-      {[
-        { cls: 'left-0 top-6 rotate-[-2deg]', name: 'RECEPTION-PC', color: 'from-[#1e3a8a] to-[#312e81]', dot: 'bg-emerald-400' },
-        { cls: 'left-[38%] top-0 rotate-[1.5deg]', name: 'ACCOUNTS-02', color: 'from-[#064e3b] to-[#134e4a]', dot: 'bg-[#a5a5ff]' },
-      ].map((w, i) => (
-        <div key={i} className={`absolute w-[62%] overflow-hidden rounded-xl border border-white/10 bg-[#0f131c] shadow-[0_30px_60px_-20px_rgb(0_0_0/0.8)] ${w.cls}`}>
-          <div className="flex items-center gap-2 border-b border-white/5 px-3 py-2">
-            <span className="flex gap-1"><span className="size-2 rounded-full bg-white/15" /><span className="size-2 rounded-full bg-white/15" /><span className="size-2 rounded-full bg-white/15" /></span>
-            <span className={`ml-2 size-1.5 rounded-full ${w.dot}`} />
-            <span className="font-mono text-[10px] text-slate-400">{w.name}</span>
-            <span className="ml-auto rounded bg-white/5 px-1.5 py-0.5 text-[9px] text-slate-500">12 ms</span>
+    <div className="relative hidden overflow-hidden border-r border-white/[0.06] bg-[#0b0d12] lg:flex lg:flex-col lg:gap-10 lg:p-12 xl:p-14 [@media(max-height:820px)]:gap-7 [@media(max-height:820px)]:py-10">
+      {/* one soft light from the top right */}
+      <div className="pointer-events-none absolute -top-48 right-[-10%] h-[520px] w-[720px] rounded-full bg-[#4f46e5]/20 blur-[140px]" />
+
+      <header className="relative flex items-center gap-3 text-white">
+        <Logo size={32} />
+        <span className="text-[15px] font-semibold tracking-tight">Remote Support</span>
+        <span className="ml-auto rounded-full border border-white/10 px-2.5 py-1 font-mono text-[10.5px] tracking-[0.12em] text-slate-400 uppercase">Technician console</span>
+      </header>
+
+      <div className="relative">
+        <h2 className="text-[clamp(30px,3.1vw,56px)] leading-[1.06] font-semibold tracking-[-0.035em] text-white">
+          Every computer gets<br />
+          <span className="text-slate-500">its own window.</span>
+        </h2>
+        <p className="mt-5 max-w-[460px] text-[15px] min-[1800px]:text-[17px] leading-relaxed text-slate-400 [@media(max-height:820px)]:hidden">
+          Work on several computers side by side. Chat, files and a terminal sit next to every screen, and the customer stays in control.
+        </p>
+      </div>
+
+      <Scene />
+
+      <ol className="relative mt-auto grid grid-cols-3 gap-6 border-t border-white/[0.07] pt-6">
+        {[
+          ['Consent first', 'Nothing is shared until the customer clicks Allow.'],
+          ['Always visible', 'A banner shows the customer who is connected.'],
+          ['Fully audited', 'Every connection, file and command is logged.'],
+        ].map(([title, text], i) => (
+          <li key={title}>
+            <div className="font-mono text-[11px] text-[#8b8bff]">0{i + 1}</div>
+            <div className="mt-1.5 text-[13px] font-medium text-slate-200">{title}</div>
+            <div className="mt-1 text-[12px] leading-snug text-slate-500">{text}</div>
+          </li>
+        ))}
+      </ol>
+    </div>
+  )
+}
+
+function useClock(startSeconds: number) {
+  const [t, setT] = useState(startSeconds)
+  useEffect(() => {
+    const id = window.setInterval(() => setT((v) => v + 1), 1000)
+    return () => window.clearInterval(id)
+  }, [])
+  const m = Math.floor(t / 60), s = t % 60
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+}
+
+function Scene() {
+  return (
+    <div className="relative pb-16 pl-12 [@media(max-height:820px)]:pb-0 [@media(max-height:820px)]:pl-0">
+      <div className="relative ml-auto w-full max-w-[560px] min-[1800px]:max-w-[720px] [@media(max-height:820px)]:mx-0 [@media(max-height:820px)]:max-w-[480px]">
+        <SessionWindowMock />
+        <QueueMock />
+      </div>
+    </div>
+  )
+}
+
+function SessionWindowMock() {
+  const clock = useClock(23 * 60 + 8)
+  return (
+    <div className="relative w-full overflow-hidden rounded-xl border border-white/10 bg-[#12151d] shadow-[0_40px_80px_-24px_rgb(0_0_0/0.9),0_0_0_1px_rgb(0_0_0/0.4)]">
+      {/* title bar */}
+      <div className="flex h-9 items-center gap-2.5 border-b border-white/[0.06] px-3.5">
+        <span className="flex gap-1.5">{[0, 1, 2].map((i) => <span key={i} className="size-2.5 rounded-full bg-white/[0.12]" />)}</span>
+        <span className="ml-1.5 font-mono text-[11px] font-medium text-slate-200">ACCOUNTS-02</span>
+        <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-slate-400">Windows 11</span>
+        <span className="ml-auto flex items-center gap-1.5 font-mono text-[10.5px] text-slate-400">
+          <span className="size-1.5 rounded-full bg-emerald-400" />18 ms
+        </span>
+        <span className="font-mono text-[10.5px] text-slate-500">{clock}</span>
+      </div>
+      {/* toolbar */}
+      <div className="flex h-8 items-center gap-1 border-b border-white/[0.06] px-2.5 text-[10.5px] text-slate-400">
+        {['Display 1', 'Balanced', 'Ctrl+Alt+Del', 'Clipboard'].map((l) => <span key={l} className="rounded px-2 py-1 hover:bg-white/5">{l}</span>)}
+        <span className="ml-auto flex gap-1">
+          {['Chat', 'Files', 'Terminal'].map((l, i) => (
+            <span key={l} className={`rounded px-2 py-1 ${i === 2 ? 'bg-[#7c7cff]/15 text-[#b4b4ff]' : ''}`}>{l}</span>
+          ))}
+        </span>
+      </div>
+      <div className="flex">
+        {/* remote screen */}
+        <div className="relative aspect-[16/10] flex-1 overflow-hidden bg-[radial-gradient(120%_90%_at_70%_110%,#1d6e8c_0%,#13355c_45%,#0d1a33_100%)]">
+          {/* customer's banner: always shown while someone is connected */}
+          <div className="absolute top-2 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-md bg-[#dc2626] py-1 pr-1 pl-2 text-[9.5px] font-medium whitespace-nowrap text-white shadow-lg">
+            <span className="size-1.5 rounded-full bg-white motion-safe:animate-pulse" />
+            Ama B. is connected
+            <span className="rounded bg-white/20 px-1.5 py-0.5">Chat</span>
+            <span className="rounded bg-white px-1.5 py-0.5 text-[#b91c1c]">End session</span>
           </div>
-          <div className={`relative h-[170px] bg-gradient-to-br ${w.color}`}>
-            <div className="absolute top-4 left-4 h-16 w-28 rounded-md bg-white/10 backdrop-blur" />
-            <div className="absolute top-4 left-36 h-24 w-20 rounded-md bg-white/[0.07]" />
-            <div className="absolute right-0 bottom-0 left-0 flex h-6 items-center gap-1.5 bg-black/30 px-2">
-              {[0, 1, 2, 3].map((j) => <span key={j} className="size-3 rounded-sm bg-white/20" />)}
+          {/* an app window on the remote desktop */}
+          <div className="absolute top-[22%] left-[9%] w-[58%] overflow-hidden rounded-md bg-[#f4f6fa] shadow-2xl">
+            <div className="flex h-4 items-center gap-1 bg-white px-1.5"><span className="h-1 w-10 rounded bg-slate-300" /><span className="ml-auto h-1 w-4 rounded bg-slate-200" /></div>
+            <div className="grid grid-cols-4 gap-px bg-slate-200 p-px">
+              {Array.from({ length: 24 }, (_, i) => (
+                <span key={i} className={`h-[9px] ${i < 4 ? 'bg-slate-100' : i === 13 ? 'bg-[#c7d2fe]' : 'bg-white'}`}>
+                  <span className={`m-[3px] block h-[3px] rounded-sm ${i < 4 ? 'w-2/3 bg-slate-400' : 'bg-slate-200'}`} style={i >= 4 ? { width: `${30 + ((i * 37) % 55)}%` } : undefined} />
+                </span>
+              ))}
             </div>
-            {i === 1 && (
-              <svg className="absolute top-[72px] left-[132px] drop-shadow" width="16" height="16" viewBox="0 0 24 24"><path d="M4 2l16 10-7 1.5L9.5 21z" fill="white" stroke="#000" strokeWidth="1.2" /></svg>
-            )}
           </div>
+          {/* error dialog the technician is fixing */}
+          <div className="absolute top-[46%] left-[46%] w-[34%] rounded-md bg-white p-2 shadow-2xl">
+            <div className="flex items-center gap-1.5"><span className="grid size-3 place-items-center rounded-full bg-amber-400 text-[7px] font-bold text-white">!</span><span className="h-1 w-14 rounded bg-slate-400" /></div>
+            <span className="mt-1.5 block h-1 w-full rounded bg-slate-200" /><span className="mt-1 block h-1 w-3/4 rounded bg-slate-200" />
+            <div className="mt-2 flex justify-end gap-1"><span className="h-2.5 w-7 rounded-sm bg-slate-200" /><span className="h-2.5 w-7 rounded-sm bg-[#2563eb]" /></div>
+          </div>
+          {/* taskbar */}
+          <div className="absolute inset-x-0 bottom-0 flex h-5 items-center justify-center gap-1 bg-[#0b1220]/70 backdrop-blur">
+            {[0, 1, 2, 3, 4].map((i) => <span key={i} className={`size-2.5 rounded-[3px] ${i === 2 ? 'bg-[#60a5fa]' : 'bg-white/25'}`} />)}
+            <span className="absolute right-2 font-mono text-[8px] text-white/60">10:42</span>
+          </div>
+          {/* the technician's cursor */}
+          <svg className="rt-cursor absolute drop-shadow-[0_2px_3px_rgb(0_0_0/0.5)]" width="14" height="14" viewBox="0 0 24 24">
+            <path d="M4 2l16 10-7 1.5L9.5 21z" fill="white" stroke="#0b0d12" strokeWidth="1.4" strokeLinejoin="round" />
+          </svg>
+        </div>
+        {/* terminal panel */}
+        <div className="hidden w-[34%] shrink-0 border-l border-white/[0.06] bg-[#0d1016] p-2.5 font-mono text-[8.5px] leading-[1.55] text-slate-400 xl:block">
+          <div className="mb-1.5 text-[9px] text-slate-500">PowerShell</div>
+          <div><span className="text-[#8b8bff]">PS&gt;</span> Get-Service Spooler</div>
+          <div className="text-slate-500">Status  Name</div>
+          <div><span className="text-amber-400">Stopped</span> Spooler</div>
+          <div className="mt-1"><span className="text-[#8b8bff]">PS&gt;</span> Restart-Service Spooler</div>
+          <div className="mt-1"><span className="text-[#8b8bff]">PS&gt;</span> Get-Service Spooler</div>
+          <div><span className="text-emerald-400">Running</span> Spooler</div>
+          <div className="mt-1"><span className="text-[#8b8bff]">PS&gt;</span> <span className="inline-block h-2.5 w-1.5 translate-y-0.5 bg-slate-300 motion-safe:animate-pulse" /></div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function QueueMock() {
+  const a = useClock(12 * 60 + 44)
+  const rows = [
+    { host: 'RECEPTION-PC', os: 'Windows 11', state: a, tone: 'ok' as const },
+    { host: 'ACCOUNTS-02', os: 'Windows 11', state: 'Window open', tone: 'active' as const },
+    { host: 'STUDIO-MAC', os: 'macOS 15', state: 'Waiting for Allow', tone: 'wait' as const },
+  ]
+  return (
+    <div className="absolute -bottom-16 -left-12 w-[250px] rounded-xl [@media(max-height:820px)]:hidden border border-white/10 bg-[#161a23]/95 p-1.5 shadow-[0_30px_60px_-20px_rgb(0_0_0/0.9)] backdrop-blur">
+      <div className="flex items-center px-2 pt-1 pb-2">
+        <span className="font-mono text-[10px] tracking-[0.12em] text-slate-500 uppercase">Sessions</span>
+        <span className="ml-auto flex items-center gap-1.5 text-[10.5px] text-emerald-400">
+          <span className="relative flex size-1.5"><span className="absolute inset-0 rounded-full bg-emerald-400 animate-ping-soft" /><span className="relative size-1.5 rounded-full bg-emerald-400" /></span>
+          3 live
+        </span>
+      </div>
+      {rows.map((r) => (
+        <div key={r.host} className={`flex items-center gap-2.5 rounded-lg px-2 py-2 ${r.tone === 'active' ? 'bg-white/[0.06] ring-1 ring-[#7c7cff]/40' : ''}`}>
+          <span className={`grid size-7 place-items-center rounded-md text-[10px] font-semibold ${r.tone === 'wait' ? 'bg-amber-400/10 text-amber-300' : 'bg-[#7c7cff]/12 text-[#b4b4ff]'}`}>{r.host.slice(0, 2)}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-mono text-[10.5px] text-slate-200">{r.host}</span>
+            <span className="block text-[10px] text-slate-500">{r.os}</span>
+          </span>
+          <span className={`text-[10px] ${r.tone === 'ok' ? 'font-mono text-emerald-400' : r.tone === 'wait' ? 'text-amber-300' : 'text-[#b4b4ff]'}`}>{r.state}</span>
         </div>
       ))}
     </div>

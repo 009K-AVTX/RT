@@ -66,12 +66,22 @@ export function setAuth(token: string | null, user?: User) {
   }
 }
 
+// Backend address. Empty means the same domain as the console (nginx, or the Vite dev proxy).
+// Set VITE_API_URL (e.g. https://api.example.com) when the console is hosted elsewhere, such as Netlify.
+export const API_BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? '').replace(/\/+$/, '')
+
+/** Address of the backend server, as the connector needs it. */
+export const serverOrigin = () => API_BASE || location.origin
+
+/** Full URL for a backend path that starts with /api. */
+export const apiUrl = (path: string) => `${API_BASE}${path}`
+
 export async function api<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
   if (init.body) headers.set('Content-Type', 'application/json')
   const token = getToken()
   if (token) headers.set('Authorization', `Bearer ${token}`)
-  const res = await fetch(`/api${path}`, { ...init, headers })
+  const res = await fetch(apiUrl(`/api${path}`), { ...init, headers })
   if (!res.ok) {
     let message = res.statusText
     try {
@@ -99,5 +109,6 @@ export function joinUrl(code: string) {
 }
 
 export function operatorSocketUrl(sessionId: number) {
-  return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws/operator/${sessionId}`
+  const base = new URL(serverOrigin())
+  return `${base.protocol === 'https:' ? 'wss' : 'ws'}://${base.host}/api/ws/operator/${sessionId}`
 }

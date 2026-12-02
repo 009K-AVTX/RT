@@ -1,0 +1,14 @@
+# Netlify: static console only. The backend runs elsewhere; set VITE_API_URL in
+# Site settings > Environment variables (e.g. https://api.example.com), then redeploy.
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+# Single-page app: send every route (/login, /session/12, /join...) to index.html.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

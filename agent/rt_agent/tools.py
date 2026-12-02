@@ -242,9 +242,18 @@ class Terminal:
     def close(self) -> None:
         try:
             if self.fd is not None:
-                os.close(self.fd)
-                os.kill(self.pid, 9)
-                os.waitpid(self.pid, 0)
+                # Stop the shell first: that ends the reader thread's os.read(). On macOS,
+                # closing a PTY while another thread is reading it can block forever, so
+                # the close also runs on a throwaway thread and never holds up shutdown.
+                fd, self.fd = self.fd, None
+                try:
+                    os.kill(self.pid, 9)
+                    os.waitpid(self.pid, 0)
+                except (ProcessLookupError, ChildProcessError):
+                    pass
+                closer = threading.Thread(target=os.close, args=(fd,), daemon=True)
+                closer.start()
+                closer.join(1)
             elif self.proc:
                 self.proc.kill()
         except Exception:

@@ -190,3 +190,21 @@ body {
   background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.06), transparent);
   animation: shimmer 1.4s infinite;
 }
+
+/* Login page: the technician's cursor drifting over the mock remote screen */
+@keyframes rt-cursor {
+  0%, 100% { left: 30%; top: 38%; }
+  22% { left: 52%; top: 30%; }
+  34%, 44% { left: 74%; top: 66%; }
+  46% { left: 74.5%; top: 66.5%; }
+  70% { left: 38%; top: 72%; }
+  85% { left: 22%; top: 52%; }
+}
+.rt-cursor {
+  left: 74%;
+  top: 66%;
+  animation: rt-cursor 9s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rt-cursor { animation: none; }
+}
