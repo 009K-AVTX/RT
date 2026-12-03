@@ -5,7 +5,6 @@ import json
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
-from urllib import request as urlrequest
 
 import websockets
 from websockets.asyncio.client import connect
@@ -31,30 +30,6 @@ def ws_url(server: str) -> str:
     if server.startswith("http://"):
         return "ws://" + server[len("http://"):] + "/api/ws/agent"
     return server
-
-
-def resolve_server(server: str) -> str:
-    """Where the RT server actually is. A site can publish /rt-config.json with
-    {"api": "https://..."} when the server runs somewhere else (for example on a PC
-    behind a tunnel whose address changes); the connector keeps the site's stable
-    address and asks again before every connection. Anything else: use `server`."""
-    base = server.rstrip("/")
-    if not base.startswith(("https://", "http://")):
-        return base
-    try:
-        req = urlrequest.Request(base + "/rt-config.json",
-                                 headers={"Cache-Control": "no-cache", "User-Agent": f"rt-agent/{VERSION}"})
-        with urlrequest.urlopen(req, timeout=8) as r:
-            data = json.loads(r.read(4096))
-        api = str(data.get("api") or "").strip().rstrip("/")
-    except Exception:  # no file (a single-page app returns its HTML), offline, not JSON...
-        return base
-    # Never let the file downgrade an https site to a plain-http server.
-    if api.startswith("https://") or (api.startswith("http://") and base.startswith("http://")):
-        if api != base:
-            log.info("server address from %s/rt-config.json: %s", base, api)
-        return api
-    return base
 
 
 class Agent:
@@ -176,8 +151,7 @@ class Agent:
             backoff = min(backoff * 2, 30)
 
     async def _session(self) -> None:
-        server = await asyncio.to_thread(resolve_server, self.server)
-        async with connect(ws_url(server), max_size=32 * 1024 * 1024, ping_interval=20, ping_timeout=20) as ws:
+        async with connect(ws_url(self.server), max_size=32 * 1024 * 1024, ping_interval=20, ping_timeout=20) as ws:
             self.ws = ws
             info = await asyncio.to_thread(tools.system_info, VERSION)
             hello = {"type": "hello", "version": VERSION, "info": info}

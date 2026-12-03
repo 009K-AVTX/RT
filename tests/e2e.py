@@ -101,7 +101,7 @@ async def run(args) -> int:
     port = free_port()
     base = f"http://127.0.0.1:{port}"
     data = tempfile.mkdtemp(prefix="rt-e2e-")
-    # RT_WEB_DIST: an empty folder, so a local web/dist (and its rt-config.json) is not served.
+    # RT_WEB_DIST: an empty folder, so the test never depends on a local web/dist.
     env = {**os.environ, "RT_DATA_DIR": data, "RT_WEB_DIST": os.path.join(data, "web"), "PYTHONUNBUFFERED": "1"}
 
     if args.agent:

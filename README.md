@@ -74,7 +74,7 @@ domain. `deploy/install.sh` does the whole setup.
 1. Point the domain (e.g. `rt.example.com`) at the VPS with a DNS **A record**.
 2. On the VPS:
    ```bash
-   sudo git clone https://github.com/009K-AVTX/RT.git /opt/rt
+   sudo git clone https://github.com/MicroAv01/RT.git /opt/rt
    sudo DOMAIN=rt.example.com EMAIL=you@example.com ORG_NAME="Your Company" bash /opt/rt/deploy/install.sh
    ```
    It installs Python, Node.js 22, nginx, certbot and PostgreSQL; creates the `rt` user, the

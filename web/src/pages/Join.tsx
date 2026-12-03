@@ -3,11 +3,8 @@ import { useSearchParams } from 'react-router-dom'
 import { Logo } from '../components/AppShell'
 import { IconArrowRight, IconCheck, IconDownload, IconShield } from '../components/Icons'
 import { Avatar, OsIcon } from '../components/ui'
-import { apiUrl, connectorServer } from '../lib/api'
+import { apiUrl } from '../lib/api'
 import { bytes } from '../lib/format'
-
-/** Download link; tells the server which site this is, so it writes the right address onto the connector. */
-const downloadUrl = (path: string) => `${apiUrl(path)}?site=${encodeURIComponent(connectorServer())}`
 
 type Lookup = { code: string; technician: string; org: string; connected: boolean }
 type Build = { os: 'windows' | 'mac' | 'linux'; filename: string; size: number; url: string }
@@ -148,13 +145,13 @@ export default function Join() {
                   ) : (
                     <div className="space-y-2">
                       {primary && (
-                        <a href={downloadUrl(primary.url)} onClick={() => setDownloaded(true)} className="btn-primary h-11 w-full text-[14px]">
+                        <a href={apiUrl(primary.url)} onClick={() => setDownloaded(true)} className="btn-primary h-11 w-full text-[14px]">
                           <IconDownload />Download for {OS_LABEL[primary.os]}<span className="ml-1 font-normal opacity-75">· {bytes(primary.size)}</span>
                         </a>
                       )}
                       <div className="flex flex-wrap gap-2">
                         {sorted.filter((b) => b !== primary).map((b) => (
-                          <a key={b.filename} href={downloadUrl(b.url)} onClick={() => setDownloaded(true)} className="btn-ghost btn-sm">
+                          <a key={b.filename} href={apiUrl(b.url)} onClick={() => setDownloaded(true)} className="btn-ghost btn-sm">
                             <OsIcon os={b.os === 'mac' ? 'darwin' : b.os} className="size-3.5" />{OS_LABEL[b.os]}
                           </a>
                         ))}

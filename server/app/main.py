@@ -328,15 +328,10 @@ def _public_origin(request: Request) -> str:
     return f"{proto}://{host}"
 
 
-_ORIGIN = re.compile(r"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$")
-
-
 @app.get("/api/connector/download/{filename}")
-def connector_download(filename: str, request: Request, site: str = ""):
-    """Sends a connector build with the server address written onto its end, so it finds
-    this server however it is reached (domain, tunnel) without being rebuilt. `site` is the
-    console's address when that is elsewhere (Netlify + rt-config.json); it must be one of
-    the allowed console origins, so a crafted link cannot point a connector at another server."""
+def connector_download(filename: str, request: Request):
+    """Sends a connector build with this server's address written onto its end, so it finds
+    this server however it is reached (domain, tunnel) without being rebuilt."""
     if not _SAFE_FILE.match(filename):
         raise HTTPException(404, "Not found")
     path = DOWNLOADS_DIR / filename
@@ -344,11 +339,7 @@ def connector_download(filename: str, request: Request, site: str = ""):
         raise HTTPException(404, "Not found")
     if path.suffix.lower() in (".zip", ".dmg", ".pkg", ".msi"):
         return FileResponse(path, filename=filename)  # archives and installers: as built
-    address = _public_origin(request)
-    site = site.strip().rstrip("/")
-    if site and _ORIGIN.match(site) and site in CORS_ORIGINS:
-        address = site
-    tail = f"\n<RT-SERVER>{address}</RT-SERVER>\n".encode()
+    tail = f"\n<RT-SERVER>{_public_origin(request)}</RT-SERVER>\n".encode()
 
     def body():
         with open(path, "rb") as f:
