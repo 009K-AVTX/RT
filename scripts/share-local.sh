@@ -27,6 +27,7 @@ NETLIFY_SITE_ID="${NETLIFY_SITE_ID:?Set NETLIFY_SITE_ID in scripts/share-local.e
 SITE_URL="${SITE_URL:?Set SITE_URL in scripts/share-local.env}"
 SITE_URL="${SITE_URL%/}"
 PORT=8010
+METRICS=127.0.0.1:20249   # cloudflared status page: /ready answers 200 once the tunnel is connected
 LOGS="$ROOT/server/data/share-local"
 mkdir -p "$LOGS"
 
@@ -58,16 +59,22 @@ start_server() {
 }
 
 start_tunnel() {
-  [ -n "$tunnel_pid" ] && kill "$tunnel_pid" 2>/dev/null
-  : >"$LOGS/tunnel.log"
-  cloudflared tunnel --no-autoupdate --url "http://localhost:$PORT" >>"$LOGS/tunnel.log" 2>&1 &
-  tunnel_pid=$!
-  for _ in $(seq 1 40); do
-    new=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' "$LOGS/tunnel.log" | head -1)
-    [ -n "$new" ] && { host="$new"; return 0; }
-    sleep 1
+  # Cloudflare sometimes refuses a quick tunnel for a moment; try a few times.
+  for attempt in 1 2 3 4; do
+    [ -n "$tunnel_pid" ] && kill "$tunnel_pid" 2>/dev/null
+    : >"$LOGS/tunnel.log"
+    cloudflared tunnel --no-autoupdate --metrics "$METRICS" --url "http://localhost:$PORT" >>"$LOGS/tunnel.log" 2>&1 &
+    tunnel_pid=$!
+    for _ in $(seq 1 40); do
+      new=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' "$LOGS/tunnel.log" | grep -v '^https://api\.' | head -1)
+      [ -n "$new" ] && { host="$new"; return 0; }
+      kill -0 "$tunnel_pid" 2>/dev/null || break
+      sleep 1
+    done
+    say "Cloudflare gave no tunnel (try $attempt of 4); see $LOGS/tunnel.log"
+    sleep $((attempt * 15))
   done
-  say "No tunnel address yet; see $LOGS/tunnel.log"; return 1
+  return 1
 }
 
 publish() {
@@ -75,7 +82,9 @@ publish() {
   say "Publishing to $SITE_URL (backend: $host)"
   (cd "$ROOT/web" && npx --yes netlify-cli deploy --dir=dist --prod --no-build \
       --site "$NETLIFY_SITE_ID" --message "rt-config: $host" >"$LOGS/netlify.log" 2>&1) \
-    || { say "Netlify deploy failed; see $LOGS/netlify.log"; return 1; }
+    || { if grep -qi unauthorized "$LOGS/netlify.log"; then
+           say "Netlify refused: netlify-cli is not signed in. Run: npx netlify-cli login   (this keeps running and publishes on the next tunnel change, or Ctrl+C and start again)"
+         else say "Netlify deploy failed; see $LOGS/netlify.log"; fi; return 1; }
   for _ in $(seq 1 10); do
     [ "$(curl -fsS -m 5 "$SITE_URL/rt-config.json?t=$RANDOM" 2>/dev/null)" = "{\"api\": \"$host\"}" ] && { say "Live: $SITE_URL"; return 0; }
     sleep 2
@@ -83,8 +92,19 @@ publish() {
   say "Published, but $SITE_URL/rt-config.json does not show the new address yet"
 }
 
+# A new trycloudflare name takes a little while to exist in DNS. Asking the system
+# resolver too early makes it (on WSL: the Windows resolver) remember "no such host"
+# for a long time, for this PC's browser too. So: ask cloudflared whether it is
+# connected, and check the public address only through 1.1.1.1.
 tunnel_ok() {
-  kill -0 "$tunnel_pid" 2>/dev/null && curl -fsS -m 10 -o /dev/null "$host/api/connector"
+  kill -0 "$tunnel_pid" 2>/dev/null && curl -fsS -m 5 -o /dev/null "http://$METRICS/ready" 2>/dev/null
+}
+reachable() {
+  curl -fsS -m 10 -o /dev/null --doh-url https://1.1.1.1/dns-query "$host/api/connector" 2>/dev/null
+}
+wait_reachable() {
+  for _ in $(seq 1 30); do tunnel_ok && reachable && return 0; sleep 2; done
+  say "Tunnel open, but $host does not answer yet; publishing anyway"
 }
 
 # ---- start ------------------------------------------------------------------------
@@ -101,7 +121,7 @@ say "Building the console"
 
 say "Opening the tunnel"
 start_tunnel || exit 1
-for _ in $(seq 1 20); do curl -fsS -m 5 -o /dev/null "$host/api/connector" && break; sleep 2; done
+wait_reachable
 publish
 
 say "Running. Leave this open; Ctrl+C to stop."
@@ -113,7 +133,7 @@ while true; do
   if ! tunnel_ok && ! { sleep 5; tunnel_ok; }; then
     say "The tunnel is down; opening a new one"
     old="$host"
-    start_tunnel && for _ in $(seq 1 20); do curl -fsS -m 5 -o /dev/null "$host/api/connector" && break; sleep 2; done
+    start_tunnel && wait_reachable
     [ "$host" != "$old" ] && publish
   fi
 done
