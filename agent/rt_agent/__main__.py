@@ -2,7 +2,7 @@
 
 Attended (one-off support):
     rt-agent --server https://support.example.com --code ABC123
-    (the downloaded build has the server built in, so just run it and type the code)
+    (a build downloaded from the server knows its address, so just run it and type the code)
 
 Unattended (the computer's owner sets this up once):
     rt-agent --server https://support.example.com --enroll <install token> --install
@@ -16,6 +16,7 @@ import argparse
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -31,6 +32,23 @@ try:
     from ._build import DEFAULT_SERVER  # written by build.py
 except ImportError:
     DEFAULT_SERVER = None
+
+_TAG = re.compile(rb"<RT-SERVER>(https?://[^<>\s]{1,300})</RT-SERVER>\s*$")
+
+
+def embedded_server() -> str | None:
+    """Address the server wrote onto the end of this program when it was downloaded,
+    so the download works with whatever site it came from (tunnel, VPS) without a rebuild."""
+    if not getattr(sys, "frozen", False):
+        return None
+    try:
+        with open(sys.executable, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 1024))
+            m = _TAG.search(f.read())
+    except OSError:
+        return None
+    return m.group(1).decode() if m else None
 
 
 def config_path() -> Path:
@@ -134,7 +152,7 @@ def main(argv: list[str] | None = None) -> int:
 
     platform_setup.setup_logging(config_path().parent, args.verbose)
     cfg = load_config()
-    server = args.server or cfg.get("server") or DEFAULT_SERVER
+    server = args.server or embedded_server() or cfg.get("server") or DEFAULT_SERVER
 
     if args.uninstall:
         forget_device()

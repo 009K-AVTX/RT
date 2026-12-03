@@ -16,6 +16,7 @@ import argparse
 import asyncio
 import json
 import os
+import shutil
 import socket
 import struct
 import subprocess
@@ -100,7 +101,13 @@ async def run(args) -> int:
     port = free_port()
     base = f"http://127.0.0.1:{port}"
     data = tempfile.mkdtemp(prefix="rt-e2e-")
-    env = {**os.environ, "RT_DATA_DIR": data, "PYTHONUNBUFFERED": "1"}
+    # RT_WEB_DIST: an empty folder, so a local web/dist (and its rt-config.json) is not served.
+    env = {**os.environ, "RT_DATA_DIR": data, "RT_WEB_DIST": os.path.join(data, "web"), "PYTHONUNBUFFERED": "1"}
+
+    if args.agent:
+        # Offer the build for download, as on a real server.
+        os.makedirs(os.path.join(data, "downloads"), exist_ok=True)
+        shutil.copy(args.agent, os.path.join(data, "downloads", Path(args.agent).name))
 
     # Throwaway user, created directly in the throwaway database.
     subprocess.run([sys.executable, "-c",
@@ -123,11 +130,25 @@ async def run(args) -> int:
         sess = api("POST", "/api/sessions", {"name": "E2E"})
         print(f"server on {base}, session code {sess['code']}", flush=True)
 
-        agent_cmd = [str(Path(args.agent).resolve())] if args.agent else [sys.executable, "-m", "rt_agent"]
-        agent_cmd += ["--server", base, "--code", sess["code"], "--console"] + ([] if args.real_screen else ["--demo"])
+        if args.agent:
+            # Download it like a team member would and run it without --server: it must find
+            # this server from the address written onto it at download.
+            name = Path(args.agent).name
+            exe = Path(data) / "fetched" / name
+            exe.parent.mkdir()
+            with urllib.request.urlopen(f"{base}/api/connector/download/{name}") as r:
+                exe.write_bytes(r.read())
+            exe.chmod(0o755)
+            agent_cmd = [str(exe)]
+        else:
+            agent_cmd = [sys.executable, "-m", "rt_agent", "--server", base]
+        agent_cmd += ["--code", sess["code"], "--console"] + ([] if args.real_screen else ["--demo"])
         agent = subprocess.Popen(agent_cmd, cwd=ROOT / "agent", stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
         await asyncio.sleep(4)
+        if agent.poll() is not None:
+            print(agent.stdout.read(), flush=True)
+            raise SystemExit(f"FAIL: the connector exited (code {agent.returncode})")
         agent.stdin.write("y\n")
         agent.stdin.flush()
 

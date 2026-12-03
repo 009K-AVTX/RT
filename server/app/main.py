@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import desc
 from sqlalchemy.exc import IntegrityError
@@ -321,14 +321,46 @@ def connector_builds():
     return {"builds": builds, "org": ORG_NAME}
 
 
+def _public_origin(request: Request) -> str:
+    """This server's address as the browser sees it (behind nginx or a tunnel)."""
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme).split(",")[0].strip()
+    host = request.headers.get("host") or request.url.netloc
+    return f"{proto}://{host}"
+
+
+_ORIGIN = re.compile(r"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$")
+
+
 @app.get("/api/connector/download/{filename}")
-def connector_download(filename: str):
+def connector_download(filename: str, request: Request, site: str = ""):
+    """Sends a connector build with the server address written onto its end, so it finds
+    this server however it is reached (domain, tunnel) without being rebuilt. `site` is the
+    console's address when that is elsewhere (Netlify + rt-config.json); it must be one of
+    the allowed console origins, so a crafted link cannot point a connector at another server."""
     if not _SAFE_FILE.match(filename):
         raise HTTPException(404, "Not found")
     path = DOWNLOADS_DIR / filename
     if not path.is_file():
         raise HTTPException(404, "Not found")
-    return FileResponse(path, filename=filename)
+    if path.suffix.lower() in (".zip", ".dmg", ".pkg", ".msi"):
+        return FileResponse(path, filename=filename)  # archives and installers: as built
+    address = _public_origin(request)
+    site = site.strip().rstrip("/")
+    if site and _ORIGIN.match(site) and site in CORS_ORIGINS:
+        address = site
+    tail = f"\n<RT-SERVER>{address}</RT-SERVER>\n".encode()
+
+    def body():
+        with open(path, "rb") as f:
+            while chunk := f.read(1 << 20):
+                yield chunk
+        yield tail
+
+    return StreamingResponse(body(), media_type="application/octet-stream", headers={
+        "Content-Disposition": f'attachment; filename="{filename}"',
+        "Content-Length": str(path.stat().st_size + len(tail)),
+        "Cache-Control": "no-store",
+    })
 
 
 @app.get("/api/connector/session/{code}")
