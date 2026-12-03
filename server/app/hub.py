@@ -70,6 +70,7 @@ class AgentConn:
     device_id: int | None
     consent: bool
     info: dict[str, Any] = field(default_factory=dict)
+    instance: str = ""  # random id of the connector run (attended reconnects)
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
@@ -151,11 +152,14 @@ class Hub:
             assert sess is not None
             if sess.id in self.agents:
                 old = self.agents[sess.id]
-                if sess.mode == "attended":
+                instance = str(hello.get("instance") or "")
+                # Attended: only the same connector run may take over, e.g. back from a network
+                # drop before the server noticed the old connection was dead.
+                if sess.mode == "attended" and not (instance and secrets.compare_digest(instance, old.instance)):
                     await ws.send_text(json.dumps({"type": "error", "message": "Another computer is already connected to this session."}))
                     await ws.close(code=4409)
                     return
-                # Unattended device reconnecting: replace the stale connection.
+                # Same computer reconnecting: replace the stale connection.
                 with contextlib.suppress(Exception):
                     await old.ws.close(code=4001)
 
@@ -179,7 +183,7 @@ class Hub:
             db.close()
 
         agent = AgentConn(ws=ws, session_id=session_id, mode=mode, device_id=device_id,
-                          consent=(mode == "unattended"), info=info)
+                          consent=(mode == "unattended"), info=info, instance=str(hello.get("instance") or "")[:64])
         self.agents[session_id] = agent
         await self._send_agent(agent, {
             "type": "welcome",

@@ -56,6 +56,38 @@ def check(cond: bool, what: str, failures: list[str]) -> None:
         failures.append(what)
 
 
+async def reconnect_checks(base: str, api, failures: list[str]) -> None:
+    """A support-session connector that drops off the network and comes back before the
+    server noticed must be let back in; a different computer with the same code must not."""
+    from websockets.asyncio.client import connect
+    from websockets.exceptions import ConnectionClosed
+
+    code = api("POST", "/api/sessions", {"name": "E2E reconnect"})["code"]
+    url = base.replace("http", "ws", 1) + "/api/ws/agent"
+
+    async def hello(ws, instance: str) -> dict:
+        await ws.send(json.dumps({"type": "hello", "version": "e2e", "info": {"hostname": "e2e"},
+                                  "code": code, "instance": instance}))
+        return json.loads(await asyncio.wait_for(ws.recv(), 10))
+
+    async with connect(url) as first:  # stays open: the "dead" connection the server still holds
+        check((await hello(first, "run-a")).get("type") == "welcome", "reconnect: first connection accepted", failures)
+        async with connect(url) as other:
+            r = await hello(other, "run-b")
+            check(r.get("type") == "error", "reconnect: another computer with the same code is refused", failures)
+        async with connect(url) as again:
+            r = await hello(again, "run-a")
+            check(r.get("type") == "welcome", "reconnect: the same connector is let back in", failures)
+            try:
+                await asyncio.wait_for(first.recv(), 5)
+                closed = False
+            except ConnectionClosed:
+                closed = True
+            except asyncio.TimeoutError:
+                closed = False
+            check(closed, "reconnect: the stale connection is closed", failures)
+
+
 async def technician_window(base_ws: str, sid: int, token: str, results: dict) -> None:
     from websockets.asyncio.client import connect
 
@@ -171,6 +203,7 @@ async def run(args) -> int:
         out = agent.stdout.read()
         check(agent.returncode == 0, f"agent exits cleanly when the session ends (code {agent.returncode})", failures)
         check("hello from tech" in out, "chat message reached the customer", failures)
+        await reconnect_checks(base, api, failures)
         if failures:
             print("---- agent output ----\n" + out[-3000:])
     finally:

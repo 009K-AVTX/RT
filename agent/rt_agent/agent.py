@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import secrets
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -43,6 +44,9 @@ class Agent:
         self.demo = demo
         self.on_revoked = on_revoked
         self.missing_permissions = missing_permissions or []
+        # Identifies this run of the connector, so the server can tell that a reconnect
+        # after a network drop is this computer coming back, not a second computer.
+        self.instance = secrets.token_hex(16)
 
         self.ws = None
         self.send_lock = asyncio.Lock()
@@ -154,7 +158,7 @@ class Agent:
         async with connect(ws_url(self.server), max_size=32 * 1024 * 1024, ping_interval=20, ping_timeout=20) as ws:
             self.ws = ws
             info = await asyncio.to_thread(tools.system_info, VERSION)
-            hello = {"type": "hello", "version": VERSION, "info": info}
+            hello = {"type": "hello", "version": VERSION, "info": info, "instance": self.instance}
             if self.unattended:
                 hello["device_token"] = self.device_token
             else:
