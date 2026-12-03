@@ -96,6 +96,11 @@ systemctl daemon-reload
 systemctl enable -q rt-server
 systemctl restart rt-server
 
+say "Turning on automatic updates (new commits on GitHub, installed when nobody is in a session)"
+install -m 644 "$APP/deploy/rt-auto-update.service" "$APP/deploy/rt-auto-update.timer" /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable -q --now rt-auto-update.timer
+
 say "Configuring nginx for $DOMAIN"
 SITE=/etc/nginx/sites-available/rt
 if [ -f "$SITE" ] && grep -q "managed by Certbot" "$SITE"; then

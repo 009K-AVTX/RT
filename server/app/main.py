@@ -311,6 +311,19 @@ def _guess_os(filename: str) -> str:
     return "linux"
 
 
+_PROXY_HEADERS = ("x-real-ip", "x-forwarded-for", "forwarded", "cf-connecting-ip")
+
+
+@app.get("/api/internal/activity", include_in_schema=False)
+def internal_activity(request: Request):
+    """For deploy/auto-update.sh on this machine: is anyone in a session right now?
+    Answers only requests made on the server itself, not through nginx or a tunnel."""
+    local = request.client is not None and request.client.host in ("127.0.0.1", "::1")
+    if not local or any(h in request.headers for h in _PROXY_HEADERS):
+        raise HTTPException(404, "Not found")
+    return hub.activity()
+
+
 @app.get("/api/connector")
 def connector_builds():
     builds = []

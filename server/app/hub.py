@@ -80,6 +80,13 @@ class Hub:
         self.operators: dict[int, dict[str, OperatorConn]] = {}  # session_id -> op_id -> operator
 
     # ---- status used by the REST API -------------------------------------------------
+    def activity(self) -> dict:
+        """What a restart would interrupt: open technician windows and connected
+        support-session computers. Team computers on standby reconnect by themselves."""
+        technicians = sum(len(ops) for ops in self.operators.values())
+        support = sum(1 for a in self.agents.values() if a.mode == "attended")
+        return {"technicians": technicians, "support_sessions": support, "busy": bool(technicians or support)}
+
     def agent_connected(self, session_id: int) -> bool:
         return session_id in self.agents
 

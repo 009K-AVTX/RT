@@ -1,0 +1,11 @@
+[Unit]
+Description=RT: install new commits from GitHub when nobody is in a session
+After=network-online.target rt-server.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/rt/deploy/auto-update.sh
+# It may wait for a session to finish before restarting the server.
+TimeoutStartSec=infinity
+Nice=10

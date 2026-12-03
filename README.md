@@ -88,8 +88,23 @@ domain. `deploy/install.sh` does the whole setup.
 4. Build the connectors with `https://rt.example.com` (see "Building the connector" below)
    and copy them into `/var/lib/rt-server/downloads/`; they then show on `/join`.
 
-**Updating** to the latest code on GitHub: `sudo bash /opt/rt/deploy/update.sh`. Open sessions
-drop for a few seconds; team computers reconnect by themselves.
+**Automatic updates.** Every 5 minutes the server checks its branch on GitHub
+(`deploy/auto-update.sh`, run by `rt-auto-update.timer`). It installs new commits only when
+GitHub's connector build and tests passed for them (if they touch the connector, server or
+tests) and **nobody is in a session**: no technician window open and no support-session
+computer connected. It checks again just before restarting. A failed update is undone and that
+commit is skipped until the next push.
+
+- Turn on: `sudo systemctl enable --now rt-auto-update.timer` (install.sh does this)
+- Turn off: `sudo systemctl disable --now rt-auto-update.timer`
+- Run now: `sudo systemctl start rt-auto-update` · Log: `journalctl -u rt-auto-update -n 50`
+- History: `/var/lib/rt-server/auto-update/history`
+
+To keep untested or unreviewed code off the server, protect `main` on GitHub (Settings →
+Branches): require a pull request with one approval and the "Build connector" check.
+
+**Updating by hand:** `sudo bash /opt/rt/deploy/update.sh` (does not wait for sessions to end).
+Open sessions drop for a few seconds; team computers reconnect by themselves.
 
 **Logs:** `journalctl -u rt-server -f`. **Restore a backup:**
 `gunzip -c /var/lib/rt-server/backups/rt-DATE.sql.gz | sudo -u postgres psql rt`.
