@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Logo } from '../components/AppShell'
 import { IconArrowRight, IconExternal } from '../components/Icons'
+import { PasswordInput } from '../components/PasswordInput'
 import { type User, post, setAuth } from '../lib/api'
 
 export default function Login() {
@@ -47,7 +48,7 @@ export default function Login() {
             </div>
             <div>
               <label className="label" htmlFor="password">Password</label>
-              <input id="password" className="input h-10" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••••" />
+              <PasswordInput id="password" className="input h-10" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••••" />
             </div>
             {error && <p className="animate-enter rounded-lg border border-danger/20 bg-danger-soft px-3 py-2.5 text-[13px] text-danger">{error}</p>}
             <button className="btn-primary h-10 w-full text-[14px]" disabled={busy}>

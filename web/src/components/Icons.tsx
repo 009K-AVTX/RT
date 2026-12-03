@@ -151,3 +151,6 @@ export const IconMouse = (p: P) => (
 export const IconMaximize = (p: P) => (
   <svg {...base(p)}><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" /></svg>
 )
+export const IconEyeOff = (p: P) => (
+  <svg {...base(p)}><path d="M9.9 4.24A9.6 9.6 0 0 1 12 4c6.4 0 10 8 10 8a17.6 17.6 0 0 1-3.17 4.19M6.6 6.6A17.4 17.4 0 0 0 2 12s3.6 8 10 8a9.7 9.7 0 0 0 5.4-1.6" /><path d="M14.12 14.12A3 3 0 1 1 9.88 9.88" /><path d="m2 2 20 20" /></svg>
+)

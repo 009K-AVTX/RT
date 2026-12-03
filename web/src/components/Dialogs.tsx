@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { type SupportSession, joinUrl, post, serverOrigin } from '../lib/api'
 import { IconCheck, IconCopy, IconLink, IconShield } from './Icons'
+import { PasswordInput } from './PasswordInput'
 import { CopyField, Modal, OsIcon, useToast } from './ui'
 
 export function NewSessionDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (s: SupportSession) => void }) {
@@ -172,7 +173,7 @@ export function AddUserDialog({ onClose, onCreated }: { onClose: () => void; onC
       <form onSubmit={create} className="space-y-4">
         <div><label className="label">Full name</label><input className="input" required value={form.name} onChange={set('name')} /></div>
         <div><label className="label">Email</label><input className="input" type="email" required value={form.email} onChange={set('email')} /></div>
-        <div><label className="label">Temporary password</label><input className="input" type="password" placeholder="At least 10 characters" minLength={10} required value={form.password} onChange={set('password')} /></div>
+        <div><label className="label">Temporary password</label><PasswordInput autoComplete="new-password" placeholder="At least 10 characters" minLength={10} required value={form.password} onChange={set('password')} /></div>
         <div>
           <label className="label">Role</label>
           <div className="grid grid-cols-2 gap-2">
