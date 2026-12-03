@@ -1,8 +1,16 @@
-# Builds and tests the connector on real Windows, macOS and Linux machines.
+# Builds and tests the connector on real Windows, macOS and Linux machines, then
+# publishes the three files on the release "connectors-<branch>" of this repository.
+# The server takes them from there: deploy/fetch-connectors.sh (run by install.sh and
+# update.sh) downloads them into its downloads folder.
 #
-# Run it from the Actions tab ("Build connector" → Run workflow) and enter your
-# server URL. Download the finished files from the run's "Artifacts" section and
-# copy them into the server's downloads folder.
+# It runs on every push that touches the connector. To run it by hand: Actions tab →
+# "Build connector" → Run workflow, and enter your server URL.
+#
+# Server address: the Windows and Linux connectors get it from the server when they are
+# downloaded. The Mac one is a zip the server sends as built, so it only knows the
+# address given at build time. For builds started by a push, set the repository variable
+# RT_SERVER_URL (Settings → Secrets and variables → Actions → Variables), e.g.
+# https://rt.example.com.
 
 name: Build connector
 
@@ -23,7 +31,7 @@ jobs:
         os: [windows-latest, macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     env:
-      SERVER_URL: ${{ inputs.server_url || 'http://localhost:8010' }}
+      SERVER_URL: ${{ inputs.server_url || vars.RT_SERVER_URL || 'http://localhost:8010' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -63,3 +71,34 @@ jobs:
             agent/dist/rt-agent-mac.zip
             agent/dist/rt-agent-linux
           if-no-files-found: error
+
+  # Runs only when all three builds passed their tests.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: connectors-${{ github.ref }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: connector-*
+          path: dist
+          merge-multiple: true
+
+      - name: Publish on the release connectors-<branch>
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="connectors-${GITHUB_REF_NAME//\//-}"
+          notes="Connector builds for the branch $GITHUB_REF_NAME, from commit $GITHUB_SHA. deploy/fetch-connectors.sh downloads them onto the server."
+          ls -l dist
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/rt-agent-windows.exe dist/rt-agent-mac.zip dist/rt-agent-linux --clobber
+            gh release edit "$tag" --notes "$notes"
+          else
+            gh release create "$tag" dist/rt-agent-windows.exe dist/rt-agent-mac.zip dist/rt-agent-linux \
+              --target "$GITHUB_SHA" --title "Connectors ($GITHUB_REF_NAME)" --notes "$notes" --prerelease
+          fi

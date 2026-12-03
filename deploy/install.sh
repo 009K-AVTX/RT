@@ -118,6 +118,9 @@ if [ "${NO_TLS:-0}" != "1" ] && ! grep -q "managed by Certbot" "$SITE"; then
   certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos --redirect --hsts "${contact[@]}"
 fi
 
+say "Fetching the connector builds"
+bash "$APP/deploy/fetch-connectors.sh" || echo "Continuing without them."
+
 say "Checking"
 sleep 2
 systemctl is-active --quiet rt-server && echo "RT server: running" || { echo "RT server failed to start:"; journalctl -u rt-server -n 30 --no-pager; exit 1; }
@@ -128,7 +131,8 @@ cat <<EOF
 Done. Next:
   1. Create the first admin (asks for a password):
        sudo -u rt bash -c 'set -a; . $ENV_FILE; cd $APP/server && .venv/bin/python -m app.cli create-user --email you@example.com --name "Admin" --admin'
-  2. Build the connectors with this address (GitHub: Actions -> Build connector -> Run workflow,
-     server URL https://$DOMAIN), then copy them into $DATA/downloads/
+  2. Connectors: GitHub builds them on every push (Actions -> Build connector) and this script
+     fetched the ones it found into $DATA/downloads/. To fetch again after a build finishes:
+       sudo bash $APP/deploy/fetch-connectors.sh
   3. Open https://$DOMAIN
 EOF

@@ -3,7 +3,8 @@
 #
 #   sudo bash /opt/rt/deploy/update.sh
 #
-# The database, settings and connector downloads in /var/lib/rt-server are kept.
+# The database and settings in /var/lib/rt-server are kept. The connector downloads are
+# refreshed from GitHub (deploy/fetch-connectors.sh); when GitHub has none, they are kept too.
 # Restarting disconnects open sessions for a few seconds; team computers reconnect by themselves.
 
 set -euo pipefail
@@ -18,6 +19,8 @@ echo "Code: $before -> $after"
 
 "$APP/server/.venv/bin/pip" install -q -r server/requirements.txt
 (cd web && npm ci --no-audit --no-fund && npm run build)
+
+bash deploy/fetch-connectors.sh || echo "Keeping the connector downloads already on this server."
 
 install -m 644 deploy/rt-server.service /etc/systemd/system/rt-server.service
 systemctl daemon-reload
