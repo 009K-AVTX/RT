@@ -1,4 +1,4 @@
-import { getToken, operatorSocketUrl } from './api'
+import { getToken, operatorSocketUrl, refreshRuntimeConfig } from './api'
 
 // Binary frame format from the agent (little-endian). See agent/rt_agent/capture.py.
 //   keyframe: u8 1 | u16 w | u16 h | jpeg
@@ -131,6 +131,8 @@ export class SessionSocket {
         return
       }
       this.h.onState('closed')
+      // The backend may have moved (new tunnel address): check before reconnecting.
+      void refreshRuntimeConfig()
       this.timer = window.setTimeout(() => this.connect(), this.retry)
       this.retry = Math.min(this.retry * 2, 15000)
     }

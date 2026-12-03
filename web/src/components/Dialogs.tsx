@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { type SupportSession, joinUrl, post, serverOrigin } from '../lib/api'
+import { type SupportSession, connectorServer, joinUrl, post } from '../lib/api'
 import { IconCheck, IconCopy, IconLink, IconShield } from './Icons'
 import { CopyField, Modal, OsIcon, useToast } from './ui'
 
@@ -92,8 +92,8 @@ export function AddComputerDialog({ onClose }: { onClose: () => void }) {
 
   if (token) {
     const cmd = os === 'windows'
-      ? `.\\rt-agent-windows.exe --server ${serverOrigin()} --enroll ${token} --install`
-      : `./rt-agent-${os} --server ${serverOrigin()} --enroll ${token} --install`
+      ? `.\\rt-agent-windows.exe --server ${connectorServer()} --enroll ${token} --install`
+      : `./rt-agent-${os} --server ${connectorServer()} --enroll ${token} --install`
     return (
       <Modal title={`Install on ${label || 'the computer'}`} description="Run this once on the computer you are adding." onClose={onClose} width="max-w-xl">
         <div className="space-y-5">

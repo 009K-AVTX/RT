@@ -24,7 +24,7 @@ from urllib.error import HTTPError
 
 from . import tools
 from . import platform_setup
-from .agent import VERSION, Agent
+from .agent import VERSION, Agent, resolve_server
 from .ui import ConsoleUI, make_ui
 
 try:
@@ -144,7 +144,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.enroll:
         if not server:
             p.error("--server is required")
-        res = enroll(server, args.enroll)
+        # Register with wherever the server is now; keep the stable address for later.
+        res = enroll(resolve_server(server), args.enroll)
         cfg.update(server=server, device_token=res["device_token"])
         save_config(cfg)
         print(f"This computer is registered (device {res['device_id']}).")

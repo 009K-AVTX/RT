@@ -2,7 +2,7 @@ import { StrictMode, Suspense, lazy } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import './index.css'
-import { getToken } from './lib/api'
+import { getToken, loadRuntimeConfig } from './lib/api'
 import { applyTheme, getThemePref } from './lib/theme'
 import Console from './pages/Console'
 import Login from './pages/Login'
@@ -19,7 +19,8 @@ function RequireAuth({ children }: { children: React.ReactElement }) {
 
 applyTheme(getThemePref())
 
-createRoot(document.getElementById('root')!).render(
+// Where the backend is (rt-config.json), then draw the app.
+loadRuntimeConfig().then(() => createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
       <Suspense fallback={null}>
@@ -32,4 +33,4 @@ createRoot(document.getElementById('root')!).render(
       </Suspense>
     </BrowserRouter>
   </StrictMode>,
-)
+))

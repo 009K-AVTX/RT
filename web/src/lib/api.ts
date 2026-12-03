@@ -66,12 +66,48 @@ export function setAuth(token: string | null, user?: User) {
   }
 }
 
-// Backend address. Empty means the same domain as the console (nginx, or the Vite dev proxy).
-// Set VITE_API_URL (e.g. https://api.example.com) when the console is hosted elsewhere, such as Netlify.
-export const API_BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? '').replace(/\/+$/, '')
+// Backend address. Empty means the same domain as the console (nginx on the VPS, or the
+// Vite dev proxy). Two ways to point the console somewhere else:
+//  - /rt-config.json on the site, {"api": "https://..."}, read at startup. Used when the
+//    backend runs on a PC behind a tunnel whose address changes: only that file changes.
+//  - VITE_API_URL at build time (fixed address).
+let API_BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? '').replace(/\/+$/, '')
+let fromSiteConfig = false
 
-/** Address of the backend server, as the connector needs it. */
+/** Reads /rt-config.json if the site has one. Call once before rendering. */
+export async function loadRuntimeConfig(): Promise<void> {
+  try {
+    const r = await fetch('/rt-config.json', { cache: 'no-store', signal: AbortSignal.timeout(4000) })
+    // A missing file comes back as the app's index.html, so check it really is JSON.
+    if (!r.ok || !(r.headers.get('content-type') ?? '').includes('json')) return
+    const api = String((await r.json())?.api ?? '').trim().replace(/\/+$/, '')
+    if (/^https?:\/\//.test(api)) {
+      API_BASE = api
+      fromSiteConfig = true
+    }
+  } catch {
+    /* no config: same domain */
+  }
+}
+
+let lastRefresh = 0
+
+/** When the backend stops answering: read rt-config.json again (at most every 5 s), in case
+ *  the tunnel moved. Returns true if the address changed. Only for sites that use the file. */
+export async function refreshRuntimeConfig(): Promise<boolean> {
+  if (!fromSiteConfig || Date.now() - lastRefresh < 5000) return false
+  lastRefresh = Date.now()
+  const before = API_BASE
+  await loadRuntimeConfig()
+  return API_BASE !== before
+}
+
+/** Address of the backend server, for WebSockets. */
 export const serverOrigin = () => API_BASE || location.origin
+
+/** Address to give the connector. With rt-config.json it is the site itself: the connector
+ *  looks the backend up there before every connection, so a new tunnel address needs no reinstall. */
+export const connectorServer = () => (fromSiteConfig ? location.origin : serverOrigin())
 
 /** Full URL for a backend path that starts with /api. */
 export const apiUrl = (path: string) => `${API_BASE}${path}`
@@ -81,7 +117,14 @@ export async function api<T = unknown>(path: string, init: RequestInit = {}): Pr
   if (init.body) headers.set('Content-Type', 'application/json')
   const token = getToken()
   if (token) headers.set('Authorization', `Bearer ${token}`)
-  const res = await fetch(apiUrl(`/api${path}`), { ...init, headers })
+  let res: Response
+  try {
+    res = await fetch(apiUrl(`/api${path}`), { ...init, headers })
+  } catch (err) {
+    // Unreachable: the tunnel may have a new address. Look it up and try once more.
+    if (!(await refreshRuntimeConfig())) throw err
+    res = await fetch(apiUrl(`/api${path}`), { ...init, headers })
+  }
   if (!res.ok) {
     let message = res.statusText
     try {
