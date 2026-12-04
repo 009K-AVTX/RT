@@ -5,7 +5,7 @@ import ChatBox from '../components/ChatBox'
 import LiveScreen from '../components/LiveScreen'
 import {
   IconBubble, IconCheck, IconCrosshair, IconDownload, IconFile, IconFullscreen, IconHistory, IconHourglass, IconJoin,
-  IconLifebuoy, IconMaximize, IconMonitor, IconMore, IconNotes, IconPencil, IconPlus, IconRefresh, IconSearch, IconServer,
+  IconKeyboard, IconLifebuoy, IconMaximize, IconMonitor, IconMore, IconNotes, IconPencil, IconPlus, IconRefresh, IconSearch, IconServer,
   IconTerminalBox, IconTrash, IconUsers,
 } from '../components/Icons'
 import { ACTION_LABELS, type AuditRow } from '../components/SessionBits'
@@ -113,6 +113,7 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
   const [filter, setFilter] = useState<SessionFilter>('all')
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [paletteQuery, setPaletteQuery] = useState('')
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
   // Sessions picked for Join whose window the browser did not open (pop-ups blocked).
   const [notOpened, setNotOpened] = useState<number[]>([])
   const searchRef = useRef<HTMLInputElement>(null)
@@ -343,6 +344,11 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
             </button>
           ))}
         </div>
+        <button onClick={() => setShortcutsOpen(true)}
+          className="mt-auto flex h-8 items-center gap-2 rounded-md px-2.5 text-[12px] font-medium text-muted transition-colors hover:bg-surface-2 hover:text-fg">
+          <IconKeyboard className="size-[15px] shrink-0" />
+          <span>Shortcuts</span>
+        </button>
       </aside>
 
       {/* ---- session list ---- */}
@@ -502,6 +508,30 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
                 )
               })}
             </div>
+          </div>
+        </div>
+      )}
+
+      {shortcutsOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4" onClick={() => setShortcutsOpen(false)}>
+          <div className="w-[380px] max-w-full rounded-xl border border-line bg-surface p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <div className="text-[14px] font-semibold text-fg">Keyboard shortcuts</div>
+              <button onClick={() => setShortcutsOpen(false)} aria-label="Close" className="grid size-7 place-items-center rounded-md text-muted hover:bg-surface-2 hover:text-fg">✕</button>
+            </div>
+            <dl className="mt-4 space-y-2.5">
+              {([
+                ['Jump to a session', '⌘K'],
+                ['Search the list', '/'],
+                ['Open the highlighted result', 'Enter'],
+                ['Close a dialog', 'Esc'],
+              ] as const).map(([label, key]) => (
+                <div key={label} className="flex items-center justify-between">
+                  <dt className="text-[12.5px] text-fg-2">{label}</dt>
+                  <dd><span className="kbd">{key}</span></dd>
+                </div>
+              ))}
+            </dl>
           </div>
         </div>
       )}
@@ -737,7 +767,7 @@ function StartTab({ s, audit, latency, isOpen, nameRef }: {
         </dl>
       </div>
 
-      {s.mode === 'attended' && s.code && !s.ended_at && <InviteCard code={s.code} />}
+      {s.mode === 'attended' && s.code && !s.ended_at && <InviteCard s={s} />}
 
       <div className="mt-6 flex flex-col items-center">
         <button className="btn-primary h-[38px] w-40 rounded-lg text-[13px] font-semibold" disabled={!live && !isOpen}
@@ -920,10 +950,21 @@ function Preview({ sessionId, name, connected, live, now, isOpen, old, onPopOut 
   )
 }
 
-function InviteCard({ code }: { code: string }) {
+function InviteCard({ s }: { s: SupportSession }) {
+  const { reload } = useStore()
+  const toast = useToast()
   const [mode, setMode] = useState<'code' | 'link'>('code')
+  const [rotating, setRotating] = useState(false)
+  const code = s.code!
   const site = `${location.origin}/join`
   const link = joinUrl(code)
+  async function rotate() {
+    if (rotating) return
+    setRotating(true)
+    try { await post(`/sessions/${s.id}/new-code`); await reload(); toast('New code created') }
+    catch { toast('Could not create a new code', 'danger') }
+    finally { setRotating(false) }
+  }
   return (
     <div className="card mt-4 p-4">
       <div className="flex items-center justify-between">
@@ -947,6 +988,13 @@ function InviteCard({ code }: { code: string }) {
               <span key={i} className="grid h-10 w-9 place-items-center rounded-md border border-line bg-surface-2 font-mono text-[18px] font-bold text-fg">{ch}</span>
             ))}
             <CopyButton value={code} label="Copy" className="btn-secondary ml-2.5 h-9" />
+          </div>
+          <div className="mt-3 flex items-center justify-center gap-3 text-[11.5px] text-muted">
+            <button onClick={rotate} disabled={rotating} className="inline-flex items-center gap-1 font-medium text-accent hover:underline disabled:opacity-50">
+              <IconRefresh className="size-[13px]" />{rotating ? 'Creating…' : 'New code'}
+            </button>
+            <span aria-hidden>·</span>
+            <span>{s.used_at ? `Used ${ago(s.used_at)} ago` : 'Not used yet'}</span>
           </div>
         </>
       ) : (

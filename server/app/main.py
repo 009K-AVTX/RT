@@ -131,6 +131,7 @@ def session_out(s: SupportSession, chat: tuple[int, int] = (0, 0)) -> dict:
         "code": s.code,
         "created_at": _iso(s.created_at),
         "expires_at": _iso(s.expires_at),
+        "used_at": _iso(s.used_at),
         "ended_at": _iso(s.ended_at),
         "created_by": s.creator.name if s.creator else "",
         "notes": s.notes,
@@ -204,6 +205,26 @@ def _get_session(db: Session, session_id: int) -> SupportSession:
 @app.get("/api/sessions/{session_id}")
 def get_session(session_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     s = _get_session(db, session_id)
+    return session_out(s, chat_summary(db, user, [s.id]).get(s.id, (0, 0)))
+
+
+@app.post("/api/sessions/{session_id}/new-code")
+def new_code(session_id: int, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Rotate the invite code for a support session. The old code stops working."""
+    s = _get_session(db, session_id)
+    if s.mode != "attended":
+        raise HTTPException(409, "Only support sessions have a code")
+    if s.ended_at is not None:
+        raise HTTPException(409, "This session has ended")
+    for _ in range(10):
+        code = new_session_code()
+        if not db.query(SupportSession).filter(SupportSession.code == code).first():
+            break
+    s.code = code
+    s.used_at = None
+    s.expires_at = datetime.now(timezone.utc) + timedelta(hours=SESSION_CODE_TTL_HOURS)
+    db.commit()
+    audit(db, "session_new_code", user_id=user.id, session_id=s.id, ip=client_ip(request))
     return session_out(s, chat_summary(db, user, [s.id]).get(s.id, (0, 0)))
 
 
