@@ -25,7 +25,7 @@ log = logging.getLogger("rt.agent")
 THUMB_SECONDS = 3
 THUMB_WIDTH = 480
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"  # 0.2.0: screen previews and Hide screen
 
 
 class Stop(Exception):

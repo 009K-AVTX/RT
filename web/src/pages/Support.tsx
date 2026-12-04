@@ -4,7 +4,7 @@ import type { Dialog } from '../components/AppShell'
 import LiveScreen from '../components/LiveScreen'
 import {
   IconBubble, IconCheck, IconCrosshair, IconDownload, IconFile, IconFullscreen, IconHistory, IconHourglass, IconJoin,
-  IconLifebuoy, IconMaximize, IconMonitor, IconMore, IconNotes, IconPencil, IconPlus, IconSearch, IconServer,
+  IconLifebuoy, IconMaximize, IconMonitor, IconMore, IconNotes, IconPencil, IconPlus, IconRefresh, IconSearch, IconServer,
   IconTerminalBox, IconTrash, IconUsers,
 } from '../components/Icons'
 import { ACTION_LABELS, type AuditRow } from '../components/SessionBits'
@@ -326,14 +326,16 @@ function Row({ s, selected, checked, showThumb, onSelect, onCheck, onJoin }: {
   const st = statusOfRow(s)
   const live = isLive(s)
   // The selected session is live in the detail card already: no need to fetch its picture here too.
-  const thumb = useThumb(s.id, live && showThumb)
+  const { url: thumb } = useThumb(s.id, live && showThumb)
+  const old = live && oldConnector(s)
   return (
     <div role="button" tabIndex={0} aria-current={selected} onClick={onSelect} onDoubleClick={onJoin}
       onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onSelect() }}
       className={`flex h-[62px] cursor-pointer items-center gap-2.5 rounded-lg border pr-2.5 pl-[11px] outline-none transition-colors focus-visible:ring-4 focus-visible:ring-(--ring) ${selected ? 'border-accent/25 bg-accent-soft/70' : 'border-transparent hover:bg-surface-2'}`}>
       <Check label={`Select ${s.name}`} checked={checked} onChange={onCheck} />
       <button type="button" disabled={!live} onClick={(e) => { e.stopPropagation(); onJoin() }} onDoubleClick={(e) => e.stopPropagation()}
-        title={live ? 'Open in its own window' : undefined} aria-label={`Open ${s.name} in its own window`}
+        title={live ? (old ? 'Open in its own window. No small screen: this computer has an older connector.' : 'Open in its own window') : undefined}
+        aria-label={`Open ${s.name} in its own window`}
         className="group relative grid h-[45px] w-[80px] shrink-0 place-items-center overflow-hidden rounded-md border border-line bg-[#0d1730] text-white/50 enabled:cursor-zoom-in">
         {thumb && live ? <img src={thumb} alt="" className="size-full object-cover" /> : <IconMonitor className="size-[15px]" strokeWidth={1.75} />}
         {live && <span className="absolute inset-0 grid place-items-center bg-black/45 opacity-0 transition-opacity group-hover:opacity-100"><IconMaximize className="size-4 text-white" /></span>}
@@ -502,7 +504,7 @@ function StartTab({ s, audit, latency, isOpen, nameRef }: {
           </button>
         </div>
         <Preview sessionId={s.id} name={computerName(s)} connected={connected} live={live} now={now} isOpen={isOpen}
-          onPopOut={() => openSessionWindow(s.id, { isOpen })} />
+          old={live && oldConnector(s)} onPopOut={() => openSessionWindow(s.id, { isOpen })} />
         <dl className="mt-2.5 grid grid-cols-3 divide-x divide-line pb-0.5">
           <Stat label="Host" tone={host[0]} value={host[1]} />
           <Stat label="Remote" tone={remote[0]} value={remote[1]} />
@@ -573,25 +575,35 @@ function Stat({ label, value, tone, title }: { label: string; value: string; ton
   )
 }
 
-/** The latest small picture of the computer's screen, refreshed every few seconds while it is connected. */
-function useThumb(sessionId: number, on: boolean) {
+/** The latest small picture of the computer's screen, refreshed every few seconds while it is
+ *  connected. `nonce` changes to fetch one straight away (the Refresh button). */
+function useThumb(sessionId: number, on: boolean, nonce = 0) {
   const [url, setUrl] = useState<string | null>(null)
+  const [at, setAt] = useState<number | null>(null)
   useEffect(() => {
-    if (!on) { setUrl(null); return }
+    if (!on) { setUrl(null); setAt(null); return }
     let alive = true
     const load = async () => {
       if (document.hidden) return
       const next = await apiImage(`/sessions/${sessionId}/thumb`).catch(() => null)
       if (!alive) { if (next) URL.revokeObjectURL(next); return }
       // Keep the last picture through a missed refresh.
-      if (next) setUrl(next) // the previous one is revoked by the effect below
+      if (next) { setUrl(next); setAt(Date.now()) } // the previous one is revoked by the effect below
     }
     load()
     const t = window.setInterval(load, 3000)
     return () => { alive = false; window.clearInterval(t) }
-  }, [sessionId, on])
+  }, [sessionId, on, nonce])
   useEffect(() => () => { if (url) URL.revokeObjectURL(url) }, [url])
-  return url
+  return { url, at }
+}
+
+/** Connectors before 0.2.0 send no small picture and cannot hide the screen. */
+function oldConnector(s: SupportSession) {
+  const v = s.guest_info.agent_version || s.device?.agent_version || ''
+  if (!v) return false
+  const [a = 0, b = 0] = v.split('.').map(Number)
+  return a === 0 && b < 2
 }
 
 /**
@@ -601,18 +613,26 @@ function useThumb(sessionId: number, on: boolean) {
  * - Open in its own window: the small picture the connector sends every few seconds.
  * - Before that (or offline): a drawing stands in.
  */
-function Preview({ sessionId, name, connected, live, now, isOpen, onPopOut }: {
-  sessionId: number; name: string; connected: boolean; live: boolean; now: number; isOpen: boolean; onPopOut: () => void
+function Preview({ sessionId, name, connected, live, now, isOpen, old, onPopOut }: {
+  sessionId: number; name: string; connected: boolean; live: boolean; now: number; isOpen: boolean; old: boolean; onPopOut: () => void
 }) {
   const clock = new Date(now).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
   const inline = live && !isOpen
   const [inlineState, setInlineState] = useState<'starting' | 'live' | 'lost'>('starting')
-  const thumb = useThumb(sessionId, live && (isOpen || inlineState !== 'live'))
+  // Refresh: reconnects the live screen and fetches a new small picture straight away.
+  const [nonce, setNonce] = useState(0)
+  const { url: thumb, at } = useThumb(sessionId, live && (isOpen || inlineState !== 'live'), nonce)
   const picture = inline ? inlineState === 'live' || !!thumb : live && !!thumb
+  const status = !live ? null
+    : inline && inlineState === 'live' ? 'Live'
+    : inline && inlineState === 'starting' ? 'Connecting the live screen…'
+    : at ? `Picture updated ${Math.max(0, Math.round((now - at) / 1000))} s ago`
+    : old ? null : 'Waiting for the first picture…'
   return (
+    <>
     <div className="group relative aspect-[16/9] w-full overflow-hidden rounded-lg bg-gradient-to-br from-[#182746] to-[#0d1730] select-none">
       {thumb && live && !(inline && inlineState === 'live') && <img src={thumb} alt="" className="absolute inset-0 size-full bg-black object-contain" />}
-      {inline && <LiveScreen key={sessionId} sessionId={sessionId} onState={setInlineState} />}
+      {inline && <LiveScreen key={`${sessionId}-${nonce}`} sessionId={sessionId} onState={setInlineState} />}
       {live && (
         <button type="button" onClick={onPopOut} title={isOpen ? 'Bring the session window to the front' : 'Open in its own window, with chat, files and terminal'}
           className="absolute top-2 right-2 z-10 inline-flex items-center gap-1.5 rounded-md bg-black/55 px-2 py-1 text-[11px] font-medium text-white opacity-80 backdrop-blur transition hover:bg-black/75 hover:opacity-100">
@@ -659,6 +679,20 @@ function Preview({ sessionId, name, connected, live, now, isOpen, onPopOut }: {
         <span className="truncate">{live ? 'Live' : connected ? 'Waiting' : 'Offline'}{name ? ` · ${name}` : ''}</span>
       </span>
     </div>
+    {live && (
+      <div className="mt-2 flex items-start gap-3 px-1">
+        <p className="min-w-0 flex-1 text-[11.5px] leading-snug text-muted">
+          {old
+            ? (isOpen
+              ? 'This computer has an older connector, so no small picture is shown here. It gets the new one when it joins again with a new code (always-connected computers: install again).'
+              : status)
+            : status}
+        </p>
+        <button type="button" onClick={() => setNonce((n) => n + 1)} title="Reconnect the live screen and get a new picture now"
+          className="btn-secondary btn-sm h-7 shrink-0"><IconRefresh className="size-3.5" />Refresh</button>
+      </div>
+    )}
+    </>
   )
 }
 
