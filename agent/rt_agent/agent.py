@@ -243,7 +243,7 @@ class Agent:
         if self.operators:
             names = ", ".join(sorted(set(self.operators.values())))
             hidden = " (your screen is hidden while they work)" if self.privacy else ""
-            self.ui.set_status(f"{names} can see and control this computer{hidden}", active=True)
+            # self.ui.set_status(f"{names} can see and control this computer{hidden}", active=True)
         elif self.unattended:
             pass  # nobody connected: no banner needed on an unattended machine
         else:
