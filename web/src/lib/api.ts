@@ -123,6 +123,25 @@ export async function apiImage(path: string): Promise<string | null> {
   return URL.createObjectURL(await res.blob())
 }
 
+/** POST multipart form data (e.g. a file upload). Lets the browser set the Content-Type boundary. */
+export async function upload<T = unknown>(path: string, form: FormData): Promise<T> {
+  const headers = new Headers()
+  const token = getToken()
+  if (token) headers.set('Authorization', `Bearer ${token}`)
+  const res = await fetch(apiUrl(`/api${path}`), { method: 'POST', body: form, headers })
+  if (!res.ok) {
+    let message = res.statusText
+    try {
+      const body = await res.json()
+      if (body?.detail) message = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail)
+    } catch {
+      /* not JSON */
+    }
+    throw new ApiError(res.status, message)
+  }
+  return (await res.json()) as T
+}
+
 export const post = <T,>(path: string, body: unknown = {}) => api<T>(path, { method: 'POST', body: JSON.stringify(body) })
 export const patch = <T,>(path: string, body: unknown) => api<T>(path, { method: 'PATCH', body: JSON.stringify(body) })
 

@@ -174,6 +174,22 @@ class Hub:
         self._broadcast_ops(session_id, {"type": "chat", **line})
         return line
 
+    async def push_file(self, session_id: int, name: str, data: bytes) -> bool:
+        """Send a file to the computer, server-initiated so no operator socket is needed.
+        It lands in the person's Downloads folder (the agent sanitizes the name and picks the
+        folder). Returns False if the computer is not connected or consent is still pending."""
+        agent = self.agents.get(session_id)
+        if agent is None or not agent.consent:
+            return False
+        req = secrets.token_hex(8)
+        await self._send_agent(agent, {"type": "fs_upload_begin", "req": req, "dir": "", "name": name})
+        step = 256 * 1024
+        for i in range(0, len(data), step):
+            await self._send_agent(agent, {"type": "fs_upload_chunk", "req": req,
+                                           "data": base64.b64encode(data[i:i + step]).decode()})
+        await self._send_agent(agent, {"type": "fs_upload_end", "req": req})
+        return True
+
     async def _operator_sender(self, session_id: int, op: OperatorConn) -> None:
         while True:
             item = await op.queue.get()

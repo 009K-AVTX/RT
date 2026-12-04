@@ -4,7 +4,7 @@ import logging
 import re
 from datetime import datetime, timedelta, timezone
 
-from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
+from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
@@ -254,6 +254,28 @@ def _mark_read(db: Session, user_id: int, session_id: int, last_id: int) -> None
         db.commit()
     except IntegrityError:  # two windows marked it read at the same moment
         db.rollback()
+
+
+PUSH_FILE_MAX_BYTES = 25 * 1024 * 1024  # 25 MB per file sent to a computer
+
+
+@app.post("/api/sessions/{session_id}/push-file")
+async def push_file(session_id: int, request: Request, file: UploadFile = File(...),
+                    user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Send a file to the person at the computer. It lands in their Downloads folder."""
+    s = _get_session(db, session_id)
+    if s.ended_at is not None:
+        raise HTTPException(409, "This session has ended")
+    data = await file.read()
+    if not data:
+        raise HTTPException(422, "The file is empty")
+    if len(data) > PUSH_FILE_MAX_BYTES:
+        raise HTTPException(413, "That file is too large to send")
+    ok = await hub.push_file(s.id, file.filename or "upload.bin", data)
+    if not ok:
+        raise HTTPException(409, "The computer is not connected. Files can be sent once it is.")
+    audit(db, "push_file", user_id=user.id, session_id=s.id, detail=(file.filename or "")[:200], ip=client_ip(request))
+    return {"ok": True, "name": file.filename}
 
 
 @app.post("/api/sessions/{session_id}/chat/read")

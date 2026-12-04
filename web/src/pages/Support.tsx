@@ -10,7 +10,7 @@ import {
 } from '../components/Icons'
 import { ACTION_LABELS, type AuditRow } from '../components/SessionBits'
 import { Avatar, CopyButton, Dropdown, MenuItem, OsIcon, type Tone, useToast } from '../components/ui'
-import { type SupportSession, api, apiImage, apiUrl, joinUrl, patch, post } from '../lib/api'
+import { type SupportSession, api, apiImage, apiUrl, joinUrl, patch, post, upload } from '../lib/api'
 import { ago, bytes, dateTime, osIcon } from '../lib/format'
 import { matches } from '../lib/search'
 import { computerName, isExpired, isLive, useStore } from '../lib/store'
@@ -43,6 +43,17 @@ function statusOfRow(s: SupportSession): Status {
   if (isExpired(s)) return { tone: 'warn', label: 'Code expired' }
   if (computerName(s)) return { tone: 'idle', label: 'Offline' }
   return { tone: 'idle', label: 'Waiting' }
+}
+
+type SessionFilter = 'all' | 'connected' | 'in_session' | 'waiting'
+
+// Which left-rail group a session falls under. In session = a technician is in it,
+// Connected = reachable but nobody joined, Waiting = everything else (not yet reachable).
+function bucketOf(s: SupportSession): Exclude<SessionFilter, 'all'> {
+  const label = statusOfRow(s).label
+  if (label === 'In session') return 'in_session'
+  if (label === 'Connected') return 'connected'
+  return 'waiting'
 }
 
 const DOT: Record<Tone, string> = { ok: 'bg-ok', warn: 'bg-warn', danger: 'bg-danger', idle: 'bg-muted/50', accent: 'bg-accent' }
@@ -95,6 +106,11 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
   const [params, setParams] = useSearchParams()
   const [query, setQuery] = useState('')
   const [checked, setChecked] = useState<Set<number>>(new Set())
+  const [bulkText, setBulkText] = useState('')
+  const [bulkSending, setBulkSending] = useState(false)
+  const [bulkFileSending, setBulkFileSending] = useState(false)
+  const bulkFileRef = useRef<HTMLInputElement>(null)
+  const [filter, setFilter] = useState<SessionFilter>('all')
   // Sessions picked for Join whose window the browser did not open (pop-ups blocked).
   const [notOpened, setNotOpened] = useState<number[]>([])
   const searchRef = useRef<HTMLInputElement>(null)
@@ -138,6 +154,16 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
   }, [tab, selected, go])
 
   const checkedRows = rows.filter((s) => checked.has(s.id))
+  const counts = useMemo(() => {
+    const c = { all: open.length, connected: 0, in_session: 0, waiting: 0 }
+    for (const s of open) c[bucketOf(s)]++
+    return c
+  }, [open])
+  const sections = useMemo(() => ([
+    { key: 'connected' as const, label: 'Connected', items: rows.filter((s) => bucketOf(s) === 'connected') },
+    { key: 'in_session' as const, label: 'In session', items: rows.filter((s) => bucketOf(s) === 'in_session') },
+    { key: 'waiting' as const, label: 'Waiting', items: rows.filter((s) => bucketOf(s) === 'waiting') },
+  ].filter((sec) => filter === 'all' || filter === sec.key)), [rows, filter])
   const targets = checkedRows.length ? checkedRows : selected ? [selected] : []
   const joinable = targets.filter((s) => isLive(s) || openWindows.has(s.id))
 
@@ -213,6 +239,48 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
     else toast(done === 1 ? 'Deleted' : `${done} deleted`)
   }
 
+  // Send one chat message to every selected computer that is connected.
+  async function messageAll() {
+    const msg = bulkText.trim()
+    if (!msg || bulkSending) return
+    const live = checkedRows.filter((s) => isLive(s))
+    if (live.length === 0) { toast('None of the selected computers are connected', 'danger'); return }
+    setBulkSending(true)
+    let sent = 0
+    for (const s of live) {
+      try { await post(`/sessions/${s.id}/chat`, { text: msg }); sent++ } catch { /* skip, keep going */ }
+    }
+    setBulkSending(false)
+    if (sent > 0) setBulkText('')
+    const offline = checkedRows.length - live.length
+    const failed = live.length - sent
+    toast(sent === checkedRows.length ? `Message sent to ${sent}`
+      : `Sent to ${sent}${offline ? `, ${offline} not connected` : ''}${failed ? `, ${failed} failed` : ''}`,
+      failed ? 'danger' : undefined)
+  }
+
+  // Send one file to every selected computer that is connected. It lands in their Downloads.
+  async function sendFileToAll(file: File) {
+    const live = checkedRows.filter((s) => isLive(s))
+    if (live.length === 0) { toast('None of the selected computers are connected', 'danger'); return }
+    setBulkFileSending(true)
+    let sent = 0
+    for (const s of live) {
+      try {
+        const form = new FormData()
+        form.append('file', file)
+        await upload(`/sessions/${s.id}/push-file`, form)
+        sent++
+      } catch { /* skip, keep going */ }
+    }
+    setBulkFileSending(false)
+    const offline = checkedRows.length - live.length
+    const failed = live.length - sent
+    toast(sent === checkedRows.length ? `Sent ${file.name} to ${sent}`
+      : `Sent to ${sent}${offline ? `, ${offline} not connected` : ''}${failed ? `, ${failed} failed` : ''}`,
+      failed ? 'danger' : undefined)
+  }
+
   const allChecked = rows.length > 0 && checkedRows.length === rows.length
   const single = targets.length === 1 ? targets[0] : null
 
@@ -235,10 +303,20 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
           </Dropdown>
         </div>
         <div className="eyebrow mt-6 mb-2 px-0.5">Sessions</div>
-        <div className="flex h-8 items-center gap-2.5 rounded-md bg-surface-2 px-2.5 text-[12.5px] font-medium text-fg">
-          <IconMonitor className="size-[15px] shrink-0 text-fg-2" />
-          <span className="flex-1">My Sessions</span>
-          <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-accent px-1 text-[10.5px] font-semibold text-accent-fg tabular-nums">{open.length}</span>
+        <div className="space-y-0.5">
+          {([
+            { key: 'all', label: 'All sessions', dot: 'bg-muted/50', count: counts.all },
+            { key: 'connected', label: 'Connected', dot: 'bg-ok', count: counts.connected },
+            { key: 'in_session', label: 'In session', dot: 'bg-accent', count: counts.in_session },
+            { key: 'waiting', label: 'Waiting', dot: 'bg-warn', count: counts.waiting },
+          ] as const).map((f) => (
+            <button key={f.key} onClick={() => setFilter(f.key)} aria-pressed={filter === f.key}
+              className={`flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-[12.5px] font-medium transition-colors ${filter === f.key ? 'bg-surface-2 text-fg' : 'text-muted hover:bg-surface-2/60 hover:text-fg'}`}>
+              <span className={`size-2 shrink-0 rounded-full ${f.dot}`} />
+              <span className="flex-1 text-left">{f.label}</span>
+              <span className={`grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[10.5px] font-semibold tabular-nums ${filter === f.key && f.key === 'all' ? 'bg-accent text-accent-fg' : 'bg-surface-3 text-fg-2'}`}>{f.count}</span>
+            </button>
+          ))}
         </div>
       </aside>
 
@@ -280,7 +358,7 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
             onChange={(on) => setChecked(on ? new Set(rows.map((s) => s.id)) : new Set())} />
           <div className="relative min-w-0 flex-1">
             <IconSearch className="pointer-events-none absolute top-1/2 left-2.5 size-[14px] -translate-y-1/2 text-muted" />
-            <input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search My Sessions"
+            <input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name or host"
               onKeyDown={(e) => { if (e.key === 'Escape') { setQuery(''); e.currentTarget.blur() } }}
               className="h-8 w-full rounded-lg border border-line bg-surface pr-8 pl-8 text-[12.5px] text-fg transition outline-none placeholder:text-muted focus:border-accent focus:ring-4 focus:ring-(--ring)" />
             <span className="kbd pointer-events-none absolute top-1/2 right-2 -translate-y-1/2">/</span>
@@ -295,14 +373,49 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
               <div className="text-[13px] font-medium text-fg">{query ? 'No matching sessions' : 'No sessions yet'}</div>
               <p className="mt-1 text-[12px] text-muted">{query ? 'Try a different name, code or computer.' : 'Click Create to start one.'}</p>
             </div>
-          ) : rows.map((s) => (
-            <Row key={s.id} s={s} selected={selected?.id === s.id} checked={checked.has(s.id)}
-              showThumb={selected?.id !== s.id || openWindows.has(s.id)}
-              onSelect={() => select(s.id)} onCheck={(on) => toggle(s.id, on)}
-              chatOpen={chatFor === s.id} onChat={() => { select(s.id); toggleChat(s.id) }}
-              onJoin={() => { if (isLive(s) || openWindows.has(s.id)) openSessionWindow(s.id, { isOpen: openWindows.has(s.id) }) }} />
+          ) : sections.every((sec) => sec.items.length === 0) ? (
+            <div className="px-4 pt-10 text-center">
+              <div className="text-[13px] font-medium text-fg">No sessions in this view</div>
+              <p className="mt-1 text-[12px] text-muted">Pick another filter on the left.</p>
+            </div>
+          ) : sections.map((sec) => sec.items.length === 0 ? null : (
+            <div key={sec.key} className="space-y-1">
+              <div className="flex items-center gap-2 px-2.5 pt-2.5 pb-1">
+                <span className={`size-2 shrink-0 rounded-full ${sec.key === 'connected' ? 'bg-ok' : sec.key === 'in_session' ? 'bg-accent' : 'bg-warn'}`} />
+                <span className="text-[10.5px] font-semibold tracking-[0.06em] text-muted uppercase">{sec.label}</span>
+                <span className="text-[10.5px] font-semibold text-fg-2 tabular-nums">{sec.items.length}</span>
+              </div>
+              {sec.items.map((s) => (
+                <Row key={s.id} s={s} selected={selected?.id === s.id} checked={checked.has(s.id)}
+                  showThumb={selected?.id !== s.id || openWindows.has(s.id)}
+                  onSelect={() => select(s.id)} onCheck={(on) => toggle(s.id, on)}
+                  chatOpen={chatFor === s.id} onChat={() => { select(s.id); toggleChat(s.id) }}
+                  onJoin={() => { if (isLive(s) || openWindows.has(s.id)) openSessionWindow(s.id, { isOpen: openWindows.has(s.id) }) }} />
+              ))}
+            </div>
           ))}
         </div>
+
+        {checkedRows.length > 0 && (
+          <div className="shrink-0 border-t border-line bg-surface-2 px-2.5 py-2">
+            <div className="flex items-center gap-2">
+              <span className="shrink-0 text-[12px] font-medium whitespace-nowrap text-fg tabular-nums">{checkedRows.length} selected</span>
+              <form className="flex min-w-0 flex-1 items-center gap-2" onSubmit={(e) => { e.preventDefault(); messageAll() }}>
+                <input value={bulkText} maxLength={4000} onChange={(e) => setBulkText(e.target.value)}
+                  aria-label="Message all selected computers"
+                  placeholder="Message all selected…"
+                  className="h-7 min-w-0 flex-1 rounded-md border border-line bg-surface px-2.5 text-[12px] text-fg outline-none transition placeholder:text-muted focus:border-accent focus:ring-4 focus:ring-(--ring)" />
+                <button type="submit" disabled={bulkSending || !bulkText.trim()} className="btn-primary btn-sm h-7 shrink-0">Message all</button>
+              </form>
+              <button type="button" disabled={bulkFileSending} onClick={() => bulkFileRef.current?.click()}
+                className="btn-secondary btn-sm h-7 shrink-0">{bulkFileSending ? 'Sending…' : 'Send file'}</button>
+              <input ref={bulkFileRef} type="file" className="hidden"
+                onChange={(e) => { const f = e.target.files?.[0]; if (f) sendFileToAll(f); e.target.value = '' }} />
+              <button type="button" onClick={() => setChecked(new Set())} aria-label="Clear selection" title="Clear selection"
+                className="grid size-7 shrink-0 place-items-center rounded-md text-[13px] text-muted transition-colors hover:bg-surface-3 hover:text-fg">✕</button>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* ---- detail ---- */}
@@ -559,7 +672,7 @@ function StartTab({ s, audit, latency, isOpen, nameRef }: {
           </button>
         </div>
         <Preview sessionId={s.id} name={computerName(s)} connected={connected} live={live} now={now} isOpen={isOpen}
-          unattended={s.mode === 'unattended'} old={live && oldConnector(s)} onPopOut={() => openSessionWindow(s.id, { isOpen })} />
+          old={live && oldConnector(s)} onPopOut={() => openSessionWindow(s.id, { isOpen })} />
         <dl className="mt-2.5 grid grid-cols-3 divide-x divide-line pb-0.5">
           <Stat label="Host" tone={host[0]} value={host[1]} />
           <Stat label="Remote" tone={remote[0]} value={remote[1]} />
@@ -669,8 +782,8 @@ function oldConnector(s: SupportSession) {
  * - Open in its own window: the small picture the connector sends every few seconds.
  * - Before that (or offline): a drawing stands in.
  */
-function Preview({ sessionId, name, connected, live, now, isOpen, unattended, old, onPopOut }: {
-  sessionId: number; name: string; connected: boolean; live: boolean; now: number; isOpen: boolean; unattended: boolean; old: boolean; onPopOut: () => void
+function Preview({ sessionId, name, connected, live, now, isOpen, old, onPopOut }: {
+  sessionId: number; name: string; connected: boolean; live: boolean; now: number; isOpen: boolean; old: boolean; onPopOut: () => void
 }) {
   const clock = new Date(now).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
   const inline = live && !isOpen
@@ -732,7 +845,7 @@ function Preview({ sessionId, name, connected, live, now, isOpen, unattended, ol
       </div>
       <span className="pointer-events-none absolute top-[4.5%] left-[2.2%] z-10 inline-flex max-w-[70%] items-center gap-1.5 rounded-full bg-black/45 py-[3px] pr-2.5 pl-2 font-mono text-[9.5px] font-semibold tracking-wider text-white uppercase backdrop-blur">
         <span className={`size-1.5 shrink-0 rounded-full ${live ? 'bg-[#22c55e]' : connected ? 'bg-[#f59e0b]' : 'bg-white/40'}`} />
-        <span className="truncate">{live ? 'Live' : connected ? 'Waiting' : unattended ? 'Offline' : 'Waiting'}{name ? ` · ${name}` : ''}</span>
+        <span className="truncate">{live ? 'Live' : connected ? 'Waiting' : 'Offline'}{name ? ` · ${name}` : ''}</span>
       </span>
     </div>
     {live && (
