@@ -886,7 +886,7 @@ function Preview({ sessionId, name, connected, live, now, isOpen, old, onPopOut 
     <>
     <div className="group relative aspect-[16/9] w-full overflow-hidden rounded-lg bg-gradient-to-br from-[#182746] to-[#0d1730] select-none">
       {thumb && live && !(inline && inlineState === 'live') && <img src={thumb} alt="" className="absolute inset-0 size-full bg-black object-contain" />}
-      {inline && <LiveScreen key={`${sessionId}-${nonce}`} sessionId={sessionId} onState={setInlineState} />}
+      {inline && <LiveScreen key={`${sessionId}-${nonce}`} sessionId={sessionId} onState={setInlineState} controls />}
       {live && (
         <button type="button" onClick={onPopOut} title={isOpen ? 'Bring the session window to the front' : 'Open in its own window, with chat, files and terminal'}
           className="absolute top-2 right-2 z-10 inline-flex items-center gap-1.5 rounded-md bg-black/55 px-2 py-1 text-[11px] font-medium text-white opacity-80 backdrop-blur transition hover:bg-black/75 hover:opacity-100">
