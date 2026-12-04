@@ -187,7 +187,7 @@ class TkUI(BaseUI):
         return bool(self._call(ask))
 
     def _ensure_banner(self):
-        tk = self.tk
+        # tk = self.tk
         if self.banner is not None:
             return
         b = tk.Toplevel(self.root)
@@ -212,12 +212,13 @@ class TkUI(BaseUI):
 
     def set_status(self, text: str, active: bool) -> None:
         def do():
-            self._ensure_banner()
-            color = self.RED if active else self.GREY
-            self.banner_frame.configure(bg=color)
-            self.status_label.configure(text=("● " if active else "") + text, bg=color)
-            self.banner.deiconify()
-            self.banner.lift()
+            pass
+            # self._ensure_banner()
+            # color = self.RED if active else self.GREY
+            # self.banner_frame.configure(bg=color)
+            # self.status_label.configure(text=("● " if active else "") + text, bg=color)
+            # self.banner.deiconify()
+            # self.banner.lift()
         self._call(do)
 
     # ---- black cover (Windows only) --------------------------------------------------
