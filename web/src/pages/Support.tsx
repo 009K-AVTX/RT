@@ -559,7 +559,7 @@ function StartTab({ s, audit, latency, isOpen, nameRef }: {
           </button>
         </div>
         <Preview sessionId={s.id} name={computerName(s)} connected={connected} live={live} now={now} isOpen={isOpen}
-          old={live && oldConnector(s)} onPopOut={() => openSessionWindow(s.id, { isOpen })} />
+          unattended={s.mode === 'unattended'} old={live && oldConnector(s)} onPopOut={() => openSessionWindow(s.id, { isOpen })} />
         <dl className="mt-2.5 grid grid-cols-3 divide-x divide-line pb-0.5">
           <Stat label="Host" tone={host[0]} value={host[1]} />
           <Stat label="Remote" tone={remote[0]} value={remote[1]} />
@@ -669,8 +669,8 @@ function oldConnector(s: SupportSession) {
  * - Open in its own window: the small picture the connector sends every few seconds.
  * - Before that (or offline): a drawing stands in.
  */
-function Preview({ sessionId, name, connected, live, now, isOpen, old, onPopOut }: {
-  sessionId: number; name: string; connected: boolean; live: boolean; now: number; isOpen: boolean; old: boolean; onPopOut: () => void
+function Preview({ sessionId, name, connected, live, now, isOpen, unattended, old, onPopOut }: {
+  sessionId: number; name: string; connected: boolean; live: boolean; now: number; isOpen: boolean; unattended: boolean; old: boolean; onPopOut: () => void
 }) {
   const clock = new Date(now).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
   const inline = live && !isOpen
@@ -732,7 +732,7 @@ function Preview({ sessionId, name, connected, live, now, isOpen, old, onPopOut 
       </div>
       <span className="pointer-events-none absolute top-[4.5%] left-[2.2%] z-10 inline-flex max-w-[70%] items-center gap-1.5 rounded-full bg-black/45 py-[3px] pr-2.5 pl-2 font-mono text-[9.5px] font-semibold tracking-wider text-white uppercase backdrop-blur">
         <span className={`size-1.5 shrink-0 rounded-full ${live ? 'bg-[#22c55e]' : connected ? 'bg-[#f59e0b]' : 'bg-white/40'}`} />
-        <span className="truncate">{live ? 'Live' : connected ? 'Waiting' : 'Offline'}{name ? ` · ${name}` : ''}</span>
+        <span className="truncate">{live ? 'Live' : connected ? 'Waiting' : unattended ? 'Offline' : 'Waiting'}{name ? ` · ${name}` : ''}</span>
       </span>
     </div>
     {live && (
