@@ -989,19 +989,10 @@ function InviteCard({ s }: { s: SupportSession }) {
             ))}
             <CopyButton value={code} label="Copy" className="btn-secondary ml-2.5 h-9" />
           </div>
-<<<<<<< ours
           <div className="mt-3 flex items-center justify-center text-[11.5px]">
             <button onClick={rotate} disabled={rotating} className="inline-flex items-center gap-1 font-medium text-accent hover:underline disabled:opacity-50">
               <IconRefresh className="size-[13px]" />{rotating ? 'Creating…' : 'New code'}
             </button>
-=======
-          <div className="mt-3 flex items-center justify-center gap-3 text-[11.5px] text-muted">
-            <button onClick={rotate} disabled={rotating} className="inline-flex items-center gap-1 font-medium text-accent hover:underline disabled:opacity-50">
-              <IconRefresh className="size-[13px]" />{rotating ? 'Creating…' : 'New code'}
-            </button>
-            <span aria-hidden>·</span>
-            <span>{s.used_at ? `Used ${ago(s.used_at)} ago` : 'Not used yet'}</span>
->>>>>>> theirs
           </div>
         </>
       ) : (

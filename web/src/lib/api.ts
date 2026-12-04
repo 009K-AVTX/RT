@@ -27,7 +27,6 @@ export type SupportSession = {
   code: string | null
   created_at: string
   expires_at: string | null
-  used_at: string | null
   ended_at: string | null
   created_by: string
   notes: string
