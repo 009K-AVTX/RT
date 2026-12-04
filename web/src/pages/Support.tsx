@@ -12,7 +12,7 @@ import { type SupportSession, api, apiUrl, joinUrl, patch, post } from '../lib/a
 import { ago, bytes, dateTime, osIcon } from '../lib/format'
 import { matches } from '../lib/search'
 import { computerName, isActive, isLive, useStore } from '../lib/store'
-import { type SessionPanel, closeSessionWindow, openSessionWindow } from '../lib/windows'
+import { type SessionPanel, closeSessionWindow, openSessionWindow, openSessionWindows } from '../lib/windows'
 
 // The Support page: what a technician sees after signing in.
 //
@@ -87,6 +87,8 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
   const [params, setParams] = useSearchParams()
   const [query, setQuery] = useState('')
   const [checked, setChecked] = useState<Set<number>>(new Set())
+  // Sessions picked for Join whose window the browser did not open (pop-ups blocked).
+  const [notOpened, setNotOpened] = useState<number[]>([])
   const searchRef = useRef<HTMLInputElement>(null)
   const nameRef = useRef<HTMLInputElement>(null)
 
@@ -136,7 +138,14 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
   }
 
   function join() {
-    for (const s of joinable) openSessionWindow(s.id, { isOpen: openWindows.has(s.id) })
+    setNotOpened(openSessionWindows(joinable.map((s) => s.id), openWindows))
+  }
+
+  // Ones that opened since, or are no longer connected, leave the list.
+  const pending = notOpened.filter((id) => !openWindows.has(id) && open.some((s) => s.id === id && isLive(s)))
+
+  function openNext() {
+    setNotOpened(openSessionWindows(pending, openWindows))
   }
 
   function edit() {
@@ -235,6 +244,15 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
             </Dropdown>
           </div>
         </div>
+
+        {pending.length > 0 && (
+          <div className="mx-3 mb-3 flex shrink-0 items-center gap-2.5 rounded-lg border border-warn/30 bg-warn-soft px-3 py-2 text-[12px] text-fg">
+            <span className="min-w-0 flex-1 leading-snug">
+              The browser blocked {pending.length === 1 ? '1 window' : `${pending.length} windows`}. Each click opens one until you allow pop-ups for this site.
+            </span>
+            <button className="btn-primary btn-sm shrink-0" onClick={openNext}>Open next</button>
+          </div>
+        )}
 
         <div className="flex shrink-0 items-center gap-2.5 pr-3.5 pb-3 pl-[15px]">
           <Check label="Select all" checked={allChecked} indeterminate={checkedRows.length > 0}

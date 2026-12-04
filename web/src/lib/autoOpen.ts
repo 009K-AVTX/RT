@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SupportSession } from './api'
-import { openSessionWindow } from './windows'
+import { openSessionWindow, openSessionWindows } from './windows'
 
 const KEY = 'rt_auto_open'
 const RETRY_MS = 8000 // a new window takes a moment to announce itself; don't open it twice
@@ -59,13 +59,12 @@ export function useAutoOpen(sessions: SupportSession[], openWindows: Set<number>
     if (!on) setBlocked([])
   }, [])
 
-  /** Opens the blocked windows from a click, which browsers allow. */
+  /** Opens the blocked windows from a click. While pop-ups are blocked a click opens only
+   *  one window, so the ones that did not open stay listed for the next click. */
   const openBlocked = useCallback(() => {
-    for (const id of blocked) {
-      state.current.attempted.set(id, Date.now())
-      openSessionWindow(id)
-    }
-    setBlocked([])
+    const now = Date.now()
+    for (const id of blocked) state.current.attempted.set(id, now)
+    setBlocked(openSessionWindows(blocked, new Set()))
   }, [blocked])
 
   return { enabled, setEnabled, blocked, openBlocked }

@@ -61,6 +61,20 @@ export function openSessionWindow(id: number, opts: { panel?: SessionPanel; full
   return win
 }
 
+/**
+ * Opens the windows of several sessions from one click. While the site is not allowed to
+ * show pop-ups, a browser lets one click open only one new window: the sessions whose
+ * window could not be opened are returned, to be opened with further clicks.
+ */
+export function openSessionWindows(ids: number[], openWindows: Set<number>): number[] {
+  const left: number[] = []
+  for (const id of ids) {
+    const w = openSessionWindow(id, { isOpen: openWindows.has(id) })
+    if (!w || w.closed) left.push(id)
+  }
+  return left
+}
+
 export function closeSessionWindow(id: number) {
   const ch = channel()
   ch.postMessage({ type: 'close', id } satisfies WindowMessage)

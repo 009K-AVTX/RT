@@ -137,9 +137,11 @@ export default function AppShell({ children, dialog, setDialog }: { children: Re
               <IconServer className="size-4 shrink-0 text-warn" />
               <span className="min-w-0 flex-1">
                 <b className="font-semibold">{blockedNames.join(', ') || 'A computer'}</b> {autoOpen.blocked.length === 1 ? 'is' : 'are'} online, but the browser blocked {autoOpen.blocked.length === 1 ? 'its window' : 'their windows'}.
-                {' '}<span className="text-fg-2">Allow pop-ups for this site (icon at the right of the address bar) so windows open by themselves.</span>
+                {' '}<span className="text-fg-2">Allow pop-ups for this site (icon at the right of the address bar) so windows open by themselves.{autoOpen.blocked.length > 1 && ' Until then, each click opens one window.'}</span>
               </span>
-              <button className="btn-primary btn-sm shrink-0" onClick={autoOpen.openBlocked}>Open now</button>
+              <button className="btn-primary btn-sm shrink-0" onClick={autoOpen.openBlocked}>
+                {autoOpen.blocked.length > 1 ? `Open next (${autoOpen.blocked.length} left)` : 'Open now'}
+              </button>
             </div>
           )}
           <main className="min-h-0 flex-1">{children}</main>
