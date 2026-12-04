@@ -65,7 +65,7 @@ class Agent:
         self.injector = None
         self.monitors: list[Monitor] = []
         self.monitor_index = 0
-        self.fps = 12
+        self.fps = 20  # smoother motion; the console can still tune it down
         self.force_key = True
         self.operators: dict[str, str] = {}
         self.consented_session: int | None = None

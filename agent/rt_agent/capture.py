@@ -105,7 +105,7 @@ def _jpeg(arr: np.ndarray, quality: int) -> bytes:
 class FrameEncoder:
     def __init__(self) -> None:
         self.prev: np.ndarray | None = None
-        self.quality = 60
+        self.quality = 74  # sharper text; the console can still tune it down
         self.scale = 1.0
 
     def reset(self) -> None:
