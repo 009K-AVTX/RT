@@ -13,6 +13,7 @@ Unattended (the computer's owner sets this up once):
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import logging
 import os
@@ -89,13 +90,68 @@ def _launch_command() -> list[str]:
     return [sys.executable, "-m", "rt_agent", "--run"]
 
 
+def _xml_escape(text: str) -> str:
+    return (text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                .replace('"', "&quot;"))
+
+
+def _windows_task_xml(cmd: list[str]) -> str:
+    """A Task Scheduler definition that starts the agent at sign-in and restarts it if it
+    stops, so an always-connected computer stays reachable across reboots and crashes.
+
+    It is deliberately an ordinary, visible task: it shows in Task Scheduler, runs with the
+    signed-in user's normal rights (no elevation, no SYSTEM service), can be stopped, and is
+    removed by 'rt-agent --uninstall'. Nothing here hides it or blocks its removal."""
+    command = _xml_escape(cmd[0])
+    arguments = _xml_escape(subprocess.list2cmdline(cmd[1:]))
+    return (
+        '<?xml version="1.0" encoding="UTF-16"?>\n'
+        '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">\n'
+        "  <RegistrationInfo><Description>RT remote support agent. Starts at sign-in and "
+        "reconnects on its own. Visible here and removable with 'rt-agent --uninstall'."
+        "</Description></RegistrationInfo>\n"
+        "  <Triggers><LogonTrigger><Enabled>true</Enabled></LogonTrigger></Triggers>\n"
+        '  <Principals><Principal id="Author"><LogonType>InteractiveToken</LogonType>'
+        "<RunLevel>LeastPrivilege</RunLevel></Principal></Principals>\n"
+        "  <Settings>\n"
+        "    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\n"
+        "    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\n"
+        "    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\n"
+        "    <AllowHardTerminate>true</AllowHardTerminate>\n"
+        "    <StartWhenAvailable>true</StartWhenAvailable>\n"
+        "    <AllowStartOnDemand>true</AllowStartOnDemand>\n"
+        "    <Enabled>true</Enabled>\n"
+        "    <Hidden>false</Hidden>\n"
+        "    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\n"
+        "    <RestartOnFailure><Interval>PT1M</Interval><Count>99</Count></RestartOnFailure>\n"
+        "  </Settings>\n"
+        f'  <Actions Context="Author"><Exec><Command>{command}</Command>'
+        f"<Arguments>{arguments}</Arguments></Exec></Actions>\n"
+        "</Task>\n"
+    )
+
+
 def install_autostart() -> str:
     cmd = _launch_command()
     if sys.platform == "win32":
-        tr = subprocess.list2cmdline(cmd)
-        subprocess.run(["schtasks", "/Create", "/F", "/SC", "ONLOGON", "/RL", "LIMITED", "/TN", "RT Agent", "/TR", tr],
-                       check=True, capture_output=True)
-        return "Scheduled task 'RT Agent' runs at every login."
+        import tempfile
+        fd, xml_path = tempfile.mkstemp(suffix=".xml")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-16") as f:
+                f.write(_windows_task_xml(cmd))
+            subprocess.run(["schtasks", "/Create", "/F", "/TN", "RT Agent", "/XML", xml_path],
+                           check=True, capture_output=True)
+            return ("Scheduled task 'RT Agent' starts at sign-in and restarts itself if it stops. "
+                    "It is listed in Task Scheduler and removed with 'rt-agent --uninstall'.")
+        except (OSError, subprocess.CalledProcessError):
+            # If the richer definition is refused, fall back to a plain login task.
+            subprocess.run(["schtasks", "/Create", "/F", "/SC", "ONLOGON", "/RL", "LIMITED",
+                            "/TN", "RT Agent", "/TR", subprocess.list2cmdline(cmd)],
+                           check=True, capture_output=True)
+            return "Scheduled task 'RT Agent' runs at every login."
+        finally:
+            with contextlib.suppress(OSError):
+                os.unlink(xml_path)
     if sys.platform == "darwin":
         plist = Path.home() / "Library" / "LaunchAgents" / "com.rt.agent.plist"
         plist.parent.mkdir(parents=True, exist_ok=True)
