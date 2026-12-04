@@ -255,9 +255,22 @@ class Agent:
                 await asyncio.sleep(0.2)
                 continue
             started = time.monotonic()
-            data = await self.loop.run_in_executor(self.exe, self._grab_encode)
-            if data:
-                await self.send(data)
+            try:
+                data = await self.loop.run_in_executor(self.exe, self._grab_encode)
+                if data:
+                    await self.send(data)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                # One failed grab or encode (lock screen, UAC secure desktop, a display
+                # mode change) must not kill this task: on an always-connected computer the
+                # socket never drops, so the screen would stay frozen until a reconnect that
+                # never comes. Recover and send a fresh full frame on the next grab.
+                log.debug("capture failed, retrying", exc_info=True)
+                self.encoder.reset()
+                self.force_key = True
+                await asyncio.sleep(0.5)
+                continue
             await asyncio.sleep(max(0.0, 1.0 / self.fps - (time.monotonic() - started)))
 
     async def _privacy_request(self, on: bool, op: str | None) -> None:
