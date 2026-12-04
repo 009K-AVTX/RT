@@ -165,7 +165,9 @@ sessions in the middle, and the selected session on the right.
   act on the ticked rows, or on the selected one. Press `/` to search.
 - **Beside the selected session**: Start (status, invite by code or link, Join), Computer,
   Timeline, Chat, Terminal, Files, Notes, Connector downloads, Session details and Connection.
-  Chat, Terminal and Files open the session window on that panel.
+  Terminal and Files open the session window on that panel. Chat opens a chat box in the corner of the
+  Support page; each row has a chat button with a count of unread messages from the person at the
+  computer. The server keeps the conversation, so it survives reloads and shows in the session window too.
 - **Account button** (bottom left): session history, team, theme and sign out. The **bell**
   shows recent activity and guests who are waiting.
 - **In a session window**: monitor switch, quality presets, fit/100%, special keys (Win, Alt+Tab,

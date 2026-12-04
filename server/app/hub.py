@@ -30,7 +30,7 @@ from starlette.websockets import WebSocketState
 
 from .config import ORG_NAME
 from .db import SessionLocal
-from .models import Device, SupportSession, User
+from .models import ChatMessage, Device, SupportSession, User
 from .security import audit, hash_token, user_from_token
 
 log = logging.getLogger("rt.hub")
@@ -56,6 +56,9 @@ OPERATOR_TO_AGENT = {
     "privacy",
 }
 
+# Longest chat message kept or relayed.
+CHAT_MAX_CHARS = 4000
+
 # Largest preview picture kept from a computer (a 480 px wide JPEG is far smaller).
 THUMB_MAX_BYTES = 256 * 1024
 
@@ -65,6 +68,11 @@ FRAME_QUEUE_LIMIT = 6
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def chat_out(m: ChatMessage) -> dict[str, Any]:
+    at = m.at if m.at.tzinfo else m.at.replace(tzinfo=timezone.utc)
+    return {"id": m.id, "at": at.isoformat(), "from": m.sender, "user_id": m.user_id, "name": m.name, "text": m.text}
 
 
 @dataclass(eq=False)
@@ -137,6 +145,34 @@ class Hub:
     def _broadcast_ops(self, session_id: int, msg: dict[str, Any] | bytes) -> None:
         for op in list(self.operators.get(session_id, {}).values()):
             self._queue_op(op, msg)
+
+    # ---- chat ---------------------------------------------------------------------------
+    @staticmethod
+    def _save_chat(session_id: int, sender: str, name: str, text: str, user_id: int | None = None) -> dict[str, Any]:
+        """Keeps a chat line so the console can show it (and count it as unread) even when
+        no session window is open. Returns it as the console sees it."""
+        db = SessionLocal()
+        try:
+            m = ChatMessage(session_id=session_id, sender=sender, name=name[:120], text=text, user_id=user_id)
+            db.add(m)
+            db.commit()
+            return chat_out(m)
+        finally:
+            db.close()
+
+    @staticmethod
+    def _guest_name(agent: AgentConn) -> str:
+        return str(agent.info.get("user") or agent.info.get("hostname") or "Guest")[:120]
+
+    async def send_chat(self, session_id: int, user: User, text: str) -> dict[str, Any] | None:
+        """A technician writes from the console. None if the computer is not connected."""
+        agent = self.agents.get(session_id)
+        if agent is None or not agent.consent:
+            return None
+        line = self._save_chat(session_id, "technician", user.name, text, user.id)
+        await self._send_agent(agent, {"type": "chat", "name": user.name, "text": text})
+        self._broadcast_ops(session_id, {"type": "chat", **line})
+        return line
 
     async def _operator_sender(self, session_id: int, op: OperatorConn) -> None:
         while True:
@@ -331,6 +367,14 @@ class Hub:
                         agent.thumb = data
             return
 
+        if mtype == "chat":
+            # The person at the computer wrote. Kept even before they allow the session.
+            text = str(msg.get("text", "")).strip()[:CHAT_MAX_CHARS]
+            if text:
+                line = self._save_chat(sid, "guest", self._guest_name(agent), text)
+                self._broadcast_ops(sid, {"type": "chat", **line})
+            return
+
         if mtype == "info":
             agent.info = msg.get("info") or agent.info
 
@@ -418,12 +462,15 @@ class Hub:
                         db.close()
                 msg["op"] = op.op_id
                 if mtype == "chat":
-                    msg["name"] = op.name
+                    text = str(msg.get("text", "")).strip()[:CHAT_MAX_CHARS]
+                    if not text:
+                        continue
+                    msg["name"], msg["text"] = op.name, text
+                    line = self._save_chat(session_id, "technician", op.name, text, op.user_id)
                     # Show the message in the other technician windows too.
-                    for other in self.operators.get(session_id, {}).values():
+                    for other in list(self.operators.get(session_id, {}).values()):
                         if other is not op:
-                            self._queue_op(other, {"type": "chat", "from": "technician", "name": op.name,
-                                                   "text": msg.get("text", "")})
+                            self._queue_op(other, {"type": "chat", **line})
                 await self._send_agent(agent, msg)
         except (WebSocketDisconnect, RuntimeError):
             pass

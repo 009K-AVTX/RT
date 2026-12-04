@@ -13,7 +13,7 @@ const rid = () => Math.random().toString(36).slice(2, 10)
 
 // ------------------------------------------------------------------ chat -------------
 
-export type ChatLine = { from: 'me' | 'guest' | 'technician' | 'system'; name: string; text: string; at: number }
+export type ChatLine = { id?: number; from: 'me' | 'guest' | 'technician' | 'system'; name: string; text: string; at: number }
 
 export function ChatPanel({ lines, onSend, disabled }: { lines: ChatLine[]; onSend: (t: string) => void; disabled: boolean }) {
   const [text, setText] = useState('')
@@ -24,7 +24,7 @@ export function ChatPanel({ lines, onSend, disabled }: { lines: ChatLine[]; onSe
       <div className="flex-1 space-y-2 overflow-auto p-3">
         {lines.length === 0 && <p className="text-sm text-muted">Messages you send appear in a chat window on the team member's screen.</p>}
         {lines.map((l, i) => (
-          <div key={i} className={l.from === 'me' ? 'text-right' : ''}>
+          <div key={l.id ?? `local-${i}`} className={l.from === 'me' ? 'text-right' : ''}>
             {l.from === 'system' ? (
               <div className="text-center text-xs text-muted">{l.text}</div>
             ) : (

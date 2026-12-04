@@ -76,6 +76,30 @@ class SupportSession(Base):
     creator: Mapped[User] = relationship()
 
 
+class ChatMessage(Base):
+    """One chat line between the console and the person at the computer."""
+
+    __tablename__ = "chat_messages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[int] = mapped_column(ForeignKey("support_sessions.id"), index=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    sender: Mapped[str] = mapped_column(String(20))  # guest | technician
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    name: Mapped[str] = mapped_column(String(120), default="")
+    text: Mapped[str] = mapped_column(Text)
+
+
+class ChatRead(Base):
+    """How far each technician has read a session's chat (for unread counts)."""
+
+    __tablename__ = "chat_reads"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    session_id: Mapped[int] = mapped_column(ForeignKey("support_sessions.id"), primary_key=True)
+    last_id: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class AuditLog(Base):
     __tablename__ = "audit_log"
 

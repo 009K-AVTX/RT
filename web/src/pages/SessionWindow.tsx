@@ -6,13 +6,19 @@ import {
 } from '../components/Icons'
 import { type Bus, type ChatLine, ChatPanel, FilesPanel, InfoPanel, TerminalPanel } from '../components/SessionPanels'
 import { Dropdown, MenuItem, OsIcon } from '../components/ui'
-import { type GuestInfo, type SupportSession, api, getUser, post } from '../lib/api'
+import { type ChatMessage, type GuestInfo, type SupportSession, api, getUser, post } from '../lib/api'
 import { bytes } from '../lib/format'
 import { type AgentMessage, type ConnState, FrameDecoder, SessionSocket } from '../lib/session'
 import { type WindowMessage, channel, notifyChanged } from '../lib/windows'
 
 type Monitor = { index: number; width: number; height: number; primary: boolean }
 type Panel = 'chat' | 'files' | 'terminal' | 'info' | null
+
+/** A chat line from the server (history or live) as the chat panel shows it. */
+function chatLine(m: ChatMessage, myId?: number): ChatLine {
+  const from = m.from === 'guest' ? 'guest' : m.user_id != null && m.user_id === myId ? 'me' : 'technician'
+  return { id: m.id, from, name: from === 'guest' ? 'Team member' : m.name, text: m.text, at: m.at ? Date.parse(m.at) : Date.now() }
+}
 
 const QUALITY = {
   best: { label: 'Best quality', quality: 80, scale: 1, fps: 15 },
@@ -139,8 +145,8 @@ export default function SessionWindow() {
           setStats(m.stats as typeof stats)
           break
         case 'chat': {
-          const from = (m.from as string) === 'guest' ? 'guest' : 'technician'
-          setChat((c) => [...c, { from, name: from === 'guest' ? 'Team member' : (m.name as string), text: m.text as string, at: Date.now() }])
+          const line = chatLine(m as unknown as ChatMessage, me?.id)
+          setChat((c) => (line.id && c.some((l) => l.id === line.id) ? c : [...c, line]))
           if (panelRef.current !== 'chat') setUnread((u) => u + 1)
           break
         }
@@ -193,6 +199,24 @@ export default function SessionWindow() {
     const name = session?.name ?? `Session ${id}`
     document.title = info.hostname && !name.includes(info.hostname) ? `${info.hostname} · ${name}` : name
   }, [session, info.hostname, id])
+
+  // ---- chat kept by the server: earlier messages, and what counts as read ------------
+  useEffect(() => {
+    api<ChatMessage[]>(`/sessions/${id}/chat`).then((rows) => {
+      setChat((c) => {
+        const have = new Set(c.map((l) => l.id).filter(Boolean))
+        return [...rows.filter((r) => !have.has(r.id)).map((r) => chatLine(r, me?.id)), ...c]
+      })
+    }).catch(() => {})
+  }, [id, me?.id])
+  const chatReadRef = useRef(0)
+  useEffect(() => {
+    if (panel !== 'chat') return
+    const newest = chat.reduce((n, l) => (l.from === 'guest' && l.id && l.id > n ? l.id : n), 0)
+    if (newest <= chatReadRef.current) return
+    chatReadRef.current = newest
+    post(`/sessions/${id}/chat/read`, { last_id: newest }).then(() => notifyChanged()).catch(() => {})
+  }, [panel, chat, id])
 
   // ---- tell the console this window is open ------------------------------------------
   useEffect(() => {

@@ -37,6 +37,20 @@ export type SupportSession = {
   operators: number
   device: null | { id: number; name: string; hostname: string; os: string; agent_version: string; last_seen: string | null }
   device_online: boolean
+  /** Messages from the person at the computer that this technician has not read. */
+  chat_unread: number
+  /** Id of the newest chat line in the session (0 if none): changes when anyone writes. */
+  chat_last_id: number
+}
+
+/** One chat line, as GET/POST /api/sessions/{id}/chat return it. */
+export type ChatMessage = {
+  id: number
+  at: string
+  from: 'guest' | 'technician'
+  user_id: number | null
+  name: string
+  text: string
 }
 
 export class ApiError extends Error {

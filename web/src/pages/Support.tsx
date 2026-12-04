@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import type { Dialog } from '../components/AppShell'
+import ChatBox from '../components/ChatBox'
 import LiveScreen from '../components/LiveScreen'
 import {
   IconBubble, IconCheck, IconCrosshair, IconDownload, IconFile, IconFullscreen, IconHistory, IconHourglass, IconJoin,
@@ -92,6 +93,8 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
   const [notOpened, setNotOpened] = useState<number[]>([])
   const searchRef = useRef<HTMLInputElement>(null)
   const nameRef = useRef<HTMLInputElement>(null)
+  // The session whose chat box is open in the corner, if any.
+  const [chatFor, setChatFor] = useState<number | null>(null)
 
   // Everything still open: support sessions that have not ended or expired, and every
   // always-connected computer. Ones a technician can join right now come first.
@@ -116,6 +119,15 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
   }, [setParams])
   const select = (id: number) => go({ s: id })
   const setTab = (t: TabKey) => go({ t })
+  const chatSession = chatFor === null ? null : open.find((s) => s.id === chatFor) ?? null
+  const toggleChat = (id: number) => setChatFor((c) => (c === id ? null : id))
+
+  // Chat is a box in the corner, not a section: old links to ?t=chat open the box instead.
+  useEffect(() => {
+    if (tab !== 'chat') return
+    if (selected) setChatFor(selected.id)
+    go({ t: 'start' })
+  }, [tab, selected, go])
 
   const checkedRows = rows.filter((s) => checked.has(s.id))
   const targets = checkedRows.length ? checkedRows : selected ? [selected] : []
@@ -223,7 +235,7 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
       </aside>
 
       {/* ---- session list ---- */}
-      <section className="flex w-[350px] shrink-0 flex-col border-r border-line bg-surface">
+      <section className="flex w-[388px] shrink-0 flex-col border-r border-line bg-surface">
         <div className="flex h-[52px] shrink-0 items-center gap-3 pr-2 pl-4">
           <h2 className="text-[12.5px] font-semibold whitespace-nowrap text-fg">My Sessions</h2>
           <div className="ml-auto flex items-center gap-3.5">
@@ -279,6 +291,7 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
             <Row key={s.id} s={s} selected={selected?.id === s.id} checked={checked.has(s.id)}
               showThumb={selected?.id !== s.id || openWindows.has(s.id)}
               onSelect={() => select(s.id)} onCheck={(on) => toggle(s.id, on)}
+              chatOpen={chatFor === s.id} onChat={() => { select(s.id); toggleChat(s.id) }}
               onJoin={() => { if (isLive(s) || openWindows.has(s.id)) openSessionWindow(s.id, { isOpen: openWindows.has(s.id) }) }} />
           ))}
         </div>
@@ -287,12 +300,19 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
       {/* ---- detail ---- */}
       <section className="flex min-w-0 flex-1 bg-bg">
         <nav className="flex w-[50px] shrink-0 flex-col items-center gap-0.5 border-r border-line bg-surface py-2" aria-label="Session sections">
-          {TABS.map((t) => (
-            <button key={t.key} title={t.label} aria-label={t.label} aria-pressed={tab === t.key} disabled={!selected} onClick={() => setTab(t.key)}
-              className={`grid size-[34px] place-items-center rounded-lg transition-colors disabled:opacity-40 ${tab === t.key && selected ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-surface-2 hover:text-fg'}`}>
-              <t.icon className="size-[17px]" strokeWidth={1.75} />
-            </button>
-          ))}
+          {TABS.map((t) => {
+            const isChat = t.key === 'chat'
+            const on = isChat ? !!selected && chatFor === selected.id : tab === t.key && !!selected
+            const unread = isChat && selected ? selected.chat_unread : 0
+            return (
+              <button key={t.key} title={isChat && unread ? `Chat (${unread} unread)` : t.label} aria-label={t.label} aria-pressed={on} disabled={!selected}
+                onClick={() => (isChat ? selected && toggleChat(selected.id) : setTab(t.key))}
+                className={`relative grid size-[34px] place-items-center rounded-lg transition-colors disabled:opacity-40 ${on ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-surface-2 hover:text-fg'}`}>
+                <t.icon className="size-[17px]" strokeWidth={1.75} />
+                {unread > 0 && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-accent ring-2 ring-(--surface)" />}
+              </button>
+            )
+          })}
         </nav>
         <div className="min-w-0 flex-1 overflow-auto">
           {selected
@@ -307,6 +327,8 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
             )}
         </div>
       </section>
+
+      {chatSession && <ChatBox key={chatSession.id} s={chatSession} status={statusOfRow(chatSession)} onClose={() => setChatFor(null)} />}
     </div>
   )
 }
@@ -320,8 +342,9 @@ function ToolButton({ children, onClick, disabled, title, active }: { children: 
   )
 }
 
-function Row({ s, selected, checked, showThumb, onSelect, onCheck, onJoin }: {
-  s: SupportSession; selected: boolean; checked: boolean; showThumb: boolean; onSelect: () => void; onCheck: (on: boolean) => void; onJoin: () => void
+function Row({ s, selected, checked, showThumb, chatOpen, onSelect, onCheck, onJoin, onChat }: {
+  s: SupportSession; selected: boolean; checked: boolean; showThumb: boolean; chatOpen: boolean
+  onSelect: () => void; onCheck: (on: boolean) => void; onJoin: () => void; onChat: () => void
 }) {
   const st = statusOfRow(s)
   const live = isLive(s)
@@ -346,6 +369,19 @@ function Row({ s, selected, checked, showThumb, onSelect, onCheck, onJoin }: {
         <span className="mt-1 block truncate text-[11px] text-muted">Host: {computerName(s) || '—'}</span>
       </span>
       <Pill tone={st.tone}>{st.label}</Pill>
+      {live || s.chat_unread > 0 || chatOpen ? (
+        <button type="button" onClick={(e) => { e.stopPropagation(); onChat() }} onDoubleClick={(e) => e.stopPropagation()}
+          title={s.chat_unread ? `${s.chat_unread} unread message${s.chat_unread === 1 ? '' : 's'}` : 'Chat'}
+          aria-label={`Chat with ${s.name}${s.chat_unread ? `, ${s.chat_unread} unread` : ''}`} aria-pressed={chatOpen}
+          className={`relative grid size-7 shrink-0 place-items-center rounded-md border transition-colors ${chatOpen ? 'border-accent/30 bg-accent-soft text-accent' : 'border-line bg-surface text-fg-2 hover:border-line-strong hover:text-fg'}`}>
+          <IconBubble className="size-[13px]" strokeWidth={1.9} />
+          {s.chat_unread > 0 && (
+            <span className="absolute -top-1.5 -right-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-accent px-1 text-[9.5px] font-semibold text-accent-fg tabular-nums ring-2 ring-(--surface)">
+              {s.chat_unread > 99 ? '99+' : s.chat_unread}
+            </span>
+          )}
+        </button>
+      ) : <span className="w-7 shrink-0" aria-hidden />}
     </div>
   )
 }
@@ -426,8 +462,6 @@ function Detail({ s, tab, nameRef }: { s: SupportSession; tab: TabKey; nameRef: 
           </div>
           {tab === 'computer' && <ComputerTab s={s} />}
           {tab === 'timeline' && <TimelineTab audit={audit} />}
-          {tab === 'chat' && <PanelTab s={s} isOpen={isOpen} panel="chat" icon={<IconBubble />} action="Open chat"
-            text="Send messages to the person at the computer. They read and answer them from the Remote Support banner on their screen." />}
           {tab === 'terminal' && <PanelTab s={s} isOpen={isOpen} panel="terminal" icon={<IconTerminalBox />} action="Open terminal"
             text="Run commands on the computer: PowerShell on Windows, the shell on macOS and Linux." />}
           {tab === 'files' && <PanelTab s={s} isOpen={isOpen} panel="files" icon={<IconFile />} action="Open files"

@@ -8,14 +8,14 @@ from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import desc
+from sqlalchemy import and_, desc, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .config import CORS_ORIGINS, DOWNLOADS_DIR, ORG_NAME, SESSION_CODE_TTL_HOURS, WEB_DIST_DIR
 from .db import get_db, init_db
-from .hub import hub
-from .models import AuditLog, Device, EnrollmentToken, SupportSession, User
+from .hub import CHAT_MAX_CHARS, chat_out, hub
+from .models import AuditLog, ChatMessage, ChatRead, Device, EnrollmentToken, SupportSession, User
 from .security import (
     RateLimiter, audit, client_ip, create_access_token, current_user, hash_password, hash_token,
     new_session_code, new_token, require_admin, verify_password,
@@ -108,7 +108,21 @@ def create_user(body: UserIn, admin: User = Depends(require_admin), db: Session 
 
 # ---------------------------------------------------------------- sessions -------------
 
-def session_out(s: SupportSession) -> dict:
+def chat_summary(db: Session, user: User, session_ids: list[int]) -> dict[int, tuple[int, int]]:
+    """Per session: (messages from the guest this technician has not read, id of the newest line)."""
+    if not session_ids:
+        return {}
+    last = dict(db.query(ChatMessage.session_id, func.max(ChatMessage.id))
+                .filter(ChatMessage.session_id.in_(session_ids)).group_by(ChatMessage.session_id).all())
+    unread = dict(db.query(ChatMessage.session_id, func.count(ChatMessage.id))
+                  .outerjoin(ChatRead, and_(ChatRead.session_id == ChatMessage.session_id, ChatRead.user_id == user.id))
+                  .filter(ChatMessage.session_id.in_(list(last)), ChatMessage.sender == "guest",
+                          ChatMessage.id > func.coalesce(ChatRead.last_id, 0))
+                  .group_by(ChatMessage.session_id).all()) if last else {}
+    return {sid: (unread.get(sid, 0), last_id) for sid, last_id in last.items()}
+
+
+def session_out(s: SupportSession, chat: tuple[int, int] = (0, 0)) -> dict:
     d = s.device
     return {
         "id": s.id,
@@ -130,6 +144,8 @@ def session_out(s: SupportSession) -> dict:
             "agent_version": d.agent_version, "last_seen": _iso(d.last_seen),
         },
         "device_online": hub.agent_connected(s.id) if d else False,
+        "chat_unread": chat[0],
+        "chat_last_id": chat[1],
     }
 
 
@@ -143,18 +159,19 @@ class SessionPatch(BaseModel):
 
 
 @app.get("/api/sessions")
-def list_sessions(include_ended: bool = False, _: User = Depends(current_user), db: Session = Depends(get_db)):
+def list_sessions(include_ended: bool = False, user: User = Depends(current_user), db: Session = Depends(get_db)):
     q = db.query(SupportSession)
     if not include_ended:
         q = q.filter(SupportSession.ended_at.is_(None))
     rows = q.order_by(desc(SupportSession.created_at)).limit(500).all()
     now = datetime.now(timezone.utc)
+    chats = chat_summary(db, user, [s.id for s in rows])
     out = []
     for s in rows:
         expired = s.mode == "attended" and s.expires_at and _utc(s.expires_at) < now and not hub.agent_connected(s.id)
         if expired and not include_ended:
             continue
-        out.append(session_out(s))
+        out.append(session_out(s, chats.get(s.id, (0, 0))))
     return out
 
 
@@ -185,8 +202,67 @@ def _get_session(db: Session, session_id: int) -> SupportSession:
 
 
 @app.get("/api/sessions/{session_id}")
-def get_session(session_id: int, _: User = Depends(current_user), db: Session = Depends(get_db)):
-    return session_out(_get_session(db, session_id))
+def get_session(session_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    s = _get_session(db, session_id)
+    return session_out(s, chat_summary(db, user, [s.id]).get(s.id, (0, 0)))
+
+
+# ---------------------------------------------------------------- chat -----------------
+
+class ChatIn(BaseModel):
+    text: str = Field(min_length=1, max_length=CHAT_MAX_CHARS)
+
+
+class ChatReadIn(BaseModel):
+    last_id: int | None = None  # read up to this line; none means everything so far
+
+
+@app.get("/api/sessions/{session_id}/chat")
+def chat_history(session_id: int, after: int = 0, _: User = Depends(current_user), db: Session = Depends(get_db)):
+    """The session's chat, oldest first: the latest 500 lines, or only those after `after`."""
+    _get_session(db, session_id)
+    rows = (db.query(ChatMessage).filter(ChatMessage.session_id == session_id, ChatMessage.id > after)
+            .order_by(desc(ChatMessage.id)).limit(500).all())
+    return [chat_out(m) for m in reversed(rows)]
+
+
+@app.post("/api/sessions/{session_id}/chat")
+async def chat_send(session_id: int, body: ChatIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Sends a message to the person at the computer. It pops up on their screen."""
+    s = _get_session(db, session_id)
+    text = body.text.strip()
+    if not text:
+        raise HTTPException(422, "Type a message first")
+    if s.ended_at is not None:
+        raise HTTPException(409, "This session has ended")
+    line = await hub.send_chat(s.id, user, text)
+    if line is None:
+        raise HTTPException(409, "The computer is not connected. Messages can be sent once it is.")
+    _mark_read(db, user.id, s.id, line["id"])
+    return line
+
+
+def _mark_read(db: Session, user_id: int, session_id: int, last_id: int) -> None:
+    r = db.get(ChatRead, (user_id, session_id))
+    if r is None:
+        db.add(ChatRead(user_id=user_id, session_id=session_id, last_id=last_id))
+    elif last_id > r.last_id:
+        r.last_id = last_id
+    else:
+        return
+    try:
+        db.commit()
+    except IntegrityError:  # two windows marked it read at the same moment
+        db.rollback()
+
+
+@app.post("/api/sessions/{session_id}/chat/read")
+def chat_read(session_id: int, body: ChatReadIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _get_session(db, session_id)
+    newest = db.query(func.max(ChatMessage.id)).filter(ChatMessage.session_id == session_id).scalar() or 0
+    last_id = newest if body.last_id is None else max(0, min(body.last_id, newest))
+    _mark_read(db, user.id, session_id, last_id)
+    return {"ok": True, "last_id": last_id}
 
 
 @app.get("/api/sessions/{session_id}/thumb")
