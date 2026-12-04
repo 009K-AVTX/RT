@@ -307,7 +307,7 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
             return (
               <button key={t.key} title={isChat && unread ? `Chat (${unread} unread)` : t.label} aria-label={t.label} aria-pressed={on} disabled={!selected}
                 onClick={() => (isChat ? selected && toggleChat(selected.id) : setTab(t.key))}
-                className={`relative grid size-[34px] place-items-center rounded-lg transition-colors disabled:opacity-40 ${on ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-surface-2 hover:text-fg'}`}>
+                className={`relative grid size-[34px] place-items-center rounded-lg transition-colors disabled:opacity-40 ${on ? 'bg-accent-soft text-accent before:absolute before:top-1/2 before:-left-[7px] before:h-5 before:w-[3px] before:-translate-y-1/2 before:rounded-full before:bg-accent' : 'text-muted hover:bg-surface-2 hover:text-fg'}`}>
                 <t.icon className="size-[17px]" strokeWidth={1.75} />
                 {unread > 0 && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-accent ring-2 ring-(--surface)" />}
               </button>
@@ -354,8 +354,10 @@ function Row({ s, selected, checked, showThumb, chatOpen, onSelect, onCheck, onJ
   return (
     <div role="button" tabIndex={0} aria-current={selected} onClick={onSelect} onDoubleClick={onJoin}
       onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onSelect() }}
-      className={`flex h-[62px] cursor-pointer items-center gap-2.5 rounded-lg border pr-2.5 pl-[11px] outline-none transition-colors focus-visible:ring-4 focus-visible:ring-(--ring) ${selected ? 'border-accent/25 bg-accent-soft/70' : 'border-transparent hover:bg-surface-2'}`}>
-      <Check label={`Select ${s.name}`} checked={checked} onChange={onCheck} />
+      className={`group flex h-[62px] cursor-pointer items-center gap-2.5 rounded-lg border pr-2.5 pl-[11px] outline-none transition-colors focus-visible:ring-4 focus-visible:ring-(--ring) ${selected ? 'border-accent/25 bg-accent-soft/70' : 'border-transparent hover:bg-surface-2'}`}>
+      <span className={`shrink-0 transition-opacity ${checked ? '' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'}`}>
+        <Check label={`Select ${s.name}`} checked={checked} onChange={onCheck} />
+      </span>
       <button type="button" disabled={!live} onClick={(e) => { e.stopPropagation(); onJoin() }} onDoubleClick={(e) => e.stopPropagation()}
         title={live ? (old ? 'Open in its own window. No small screen: this computer has an older connector.' : 'Open in its own window') : undefined}
         aria-label={`Open ${s.name} in its own window`}
@@ -542,7 +544,8 @@ function StartTab({ s, audit, latency, isOpen, nameRef }: {
         <dl className="mt-2.5 grid grid-cols-3 divide-x divide-line pb-0.5">
           <Stat label="Host" tone={host[0]} value={host[1]} />
           <Stat label="Remote" tone={remote[0]} value={remote[1]} />
-          <Stat label="Connection" value={connected && latency !== null ? `${quality(latency)} · ${latency} ms` : '—'}
+          <Stat label="Connection" tone={connected && latency !== null ? (latency < 150 ? 'ok' : latency < 400 ? 'warn' : 'danger') : 'idle'}
+            value={connected && latency !== null ? `${quality(latency)} · ${latency} ms` : '—'}
             title="Round trip from this browser to the server" />
         </dl>
       </div>
