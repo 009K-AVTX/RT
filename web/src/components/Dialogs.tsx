@@ -92,11 +92,35 @@ export function AddComputerDialog({ onClose }: { onClose: () => void }) {
   }
 
   if (token) {
+    const server = serverOrigin()
+    const dl = (file: string) => `${server}/api/connector/download/${file}`
+    // One paste that does everything: download the connector, register this computer with a
+    // permanent key, set it to start on its own at login, and start it now. No prior download,
+    // no "run it in the right folder" — a technician can paste this straight into PowerShell on
+    // the computer, or into that computer's session Terminal here.
     const cmd = os === 'windows'
-      ? `.\\rt-agent-windows.exe --server ${serverOrigin()} --enroll ${token} --install`
-      : `./rt-agent-${os} --server ${serverOrigin()} --enroll ${token} --install`
+      ? [
+          '$d="$env:LOCALAPPDATA\\Programs\\RTAgent"; New-Item -Force -ItemType Directory $d | Out-Null',
+          '$e="$d\\rt-agent-windows.exe"',
+          `Invoke-WebRequest "${dl('rt-agent-windows.exe')}" -OutFile $e`,
+          `& $e --server ${server} --enroll ${token} --install`,
+          "Start-Process $e -ArgumentList '--run'",
+        ].join('\n')
+      : os === 'linux'
+      ? [
+          'mkdir -p ~/.local/bin && e=~/.local/bin/rt-agent',
+          `curl -fsSL "${dl('rt-agent-linux')}" -o "$e" && chmod +x "$e"`,
+          `"$e" --server ${server} --enroll ${token} --install && "$e" --run &`,
+        ].join('\n')
+      : [
+          'd="$HOME/Applications/RTAgent"; mkdir -p "$d"',
+          `curl -fsSL "${dl('rt-agent-mac.zip')}" -o /tmp/rt-agent-mac.zip && unzip -oq /tmp/rt-agent-mac.zip -d "$d"`,
+          `e="$(find "$d" -type f -perm +111 -name 'rt-agent*' | head -1)"; chmod +x "$e"`,
+          `"$e" --server ${server} --enroll ${token} --install && "$e" --run &`,
+        ].join('\n')
+    const shell = os === 'windows' ? 'PowerShell' : 'Terminal'
     return (
-      <Modal title={`Install on ${label || 'the computer'}`} description="Run this once on the computer you are adding." onClose={onClose} width="max-w-xl">
+      <Modal title={`Install on ${label || 'the computer'}`} description="One command — paste it once on the computer you are adding." onClose={onClose} width="max-w-xl">
         <div className="space-y-5">
           <div className="grid grid-cols-3 gap-1 rounded-lg bg-surface-2 p-1">
             {(['windows', 'mac', 'linux'] as const).map((o) => (
@@ -107,12 +131,11 @@ export function AddComputerDialog({ onClose }: { onClose: () => void }) {
             ))}
           </div>
           <ol className="space-y-4 text-[13px]">
-            <Step n={1}>Download the agent from <span className="font-mono text-fg">{location.origin}/join</span> onto that computer.</Step>
-            <Step n={2}>
-              <div className="mb-2">Open {os === 'windows' ? 'PowerShell' : 'Terminal'} in the download folder and run:</div>
-              <CopyField value={cmd} hint="The token works once and expires in 7 days." />
+            <Step n={1}>
+              <div className="mb-2">On that computer, open {shell} — or open the computer's session <b className="text-fg">Terminal</b> here — and paste this. It downloads the agent, registers the computer and sets it to start on its own:</div>
+              <CopyField value={cmd} hint="Does everything in one go. The token works once and expires in 7 days." />
             </Step>
-            <Step n={3}>The computer appears in <b className="text-fg">My Sessions</b> within a few seconds, marked as always connected.</Step>
+            <Step n={2}>The computer appears in <b className="text-fg">My Sessions</b> within a few seconds, marked as always connected. You can then delete its old code session.</Step>
           </ol>
           <div className="flex items-start gap-3 rounded-xl bg-warn-soft p-4 text-[13px] text-fg-2">
             <IconShield className="mt-0.5 size-4 shrink-0 text-warn" />
