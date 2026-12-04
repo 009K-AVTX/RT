@@ -1,8 +1,9 @@
 """What the person at the remote computer sees.
 
 - A consent prompt before any attended session starts sharing.
-- A banner that stays on top for as long as a technician is connected, with
-  Chat and End session buttons. It cannot be hidden from the technician's side.
+- A banner that stays on top for as long as a technician is connected, with a Chat
+  button (and an End session button only when GUEST_CAN_END is on, see below). It
+  cannot be hidden from the technician's side.
 - A black cover the technician can put over the screen while they work (Windows 10 2004
   and later). On a support session the person is asked first. It says remote support is
   in progress, the banner stays above it, and the technician still sees the real screen.
@@ -17,6 +18,16 @@ import queue
 import sys
 import threading
 from typing import Callable
+
+# Whether the person at the computer gets a way to end the session themselves (the
+# "End session" button on the banner, and "/end" on the headless console UI).
+#
+# Off for our machines: people kept ending support sessions by accident, which dropped
+# the technician and forced a new code and a fresh Allow. The banner still stays on
+# screen while a technician is connected, so it is never hidden that someone is on the
+# computer, and a technician can still end the session from the console at any time.
+# Set this to True to give the person the End session button (and /end) back.
+GUEST_CAN_END = False
 
 
 class BaseUI:
@@ -68,7 +79,7 @@ class ConsoleUI(BaseUI):
             line = line.strip()
             if self._waiting_consent:
                 self._consent_answer.put(line)
-            elif line == "/end":
+            elif line == "/end" and GUEST_CAN_END:
                 self.on_end()
             elif line:
                 self.on_chat(line)
@@ -91,7 +102,8 @@ class ConsoleUI(BaseUI):
     def set_status(self, text: str, active: bool) -> None:
         print(("[ACTIVE] " if active else "") + text, flush=True)
         if active:
-            print("Type a message and press Enter to chat. Type /end to end the session.", flush=True)
+            hint = " Type /end to end the session." if GUEST_CAN_END else ""
+            print("Type a message and press Enter to chat." + hint, flush=True)
 
     def chat_message(self, name: str, text: str) -> None:
         print(f"[{name}] {text}", flush=True)
@@ -166,7 +178,10 @@ class TkUI(BaseUI):
                 "Allow remote support?",
                 f"{technician} from {org} is asking to view and control this computer.\n\n"
                 "They will see your screen and can use your mouse and keyboard. "
-                "You can end the session at any time from the red banner.\n\nAllow?",
+                + ("You can end the session at any time from the red banner."
+                   if GUEST_CAN_END else
+                   "A banner stays on screen while they are connected.")
+                + "\n\nAllow?",
                 parent=self.root, icon="warning")
 
         return bool(self._call(ask))
@@ -179,12 +194,15 @@ class TkUI(BaseUI):
         b.title("Remote support")
         b.attributes("-topmost", True)
         b.resizable(False, False)
-        b.protocol("WM_DELETE_WINDOW", self._confirm_end)
+        # When the person has no End session button, the banner's window-close (X) must not
+        # end the session either, and the banner stays put instead.
+        b.protocol("WM_DELETE_WINDOW", self._confirm_end if GUEST_CAN_END else (lambda: None))
         frame = tk.Frame(b, bg=self.GREY, padx=12, pady=8)
         frame.pack(fill="both")
         self.status_label = tk.Label(frame, text="", fg="white", bg=self.GREY, font=("Segoe UI", 10, "bold"))
         self.status_label.pack(side="left")
-        tk.Button(frame, text="End session", command=self._confirm_end, bg="white").pack(side="right", padx=(6, 0))
+        if GUEST_CAN_END:
+            tk.Button(frame, text="End session", command=self._confirm_end, bg="white").pack(side="right", padx=(6, 0))
         tk.Button(frame, text="Chat", command=self._open_chat, bg="white").pack(side="right")
         b.update_idletasks()
         sw = b.winfo_screenwidth()
@@ -205,7 +223,9 @@ class TkUI(BaseUI):
     # ---- black cover (Windows only) --------------------------------------------------
     COVER_TEXT = ("Remote support in progress\n\n"
                   "Your IT team has hidden this screen while they work on the computer.\n"
-                  "Use End session in the banner at the top to stop them at any time.")
+                  + ("Use End session in the banner at the top to stop them at any time."
+                     if GUEST_CAN_END else
+                     "The banner at the top stays visible while they are connected."))
 
     def can_hide_screen(self) -> bool:
         return sys.platform == "win32"
@@ -219,7 +239,10 @@ class TkUI(BaseUI):
                 "Hide your screen?",
                 f"{technician} wants to hide your screen while they work on this computer.\n\n"
                 "Your screen turns black with a notice. They can still see and use the computer. "
-                "The red banner stays on top, and End session stops them at any time.\n\nAllow?",
+                + ("The red banner stays on top, and End session stops them at any time."
+                   if GUEST_CAN_END else
+                   "The red banner stays on top while they are connected.")
+                + "\n\nAllow?",
                 parent=self.root, icon="warning")
 
         return bool(self._call(ask))

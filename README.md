@@ -36,12 +36,15 @@ computers side by side.
 
 - **Attended:** nothing is shared until the person at the computer clicks *Allow*.
 - **While anyone is connected**, a banner stays on top of the remote screen showing who is
-  connected, with *Chat* and *End session* buttons.
+  connected, with a *Chat* button. By default the person at the computer has no *End session*
+  button (people kept ending sessions by accident); a technician ends the session from the
+  console, and the banner still makes clear when someone is connected. Flip `GUEST_CAN_END`
+  in `agent/rt_agent/ui.py` to give the person an *End session* button back.
 - **Hide screen** (Windows 10 version 2004 or later): the technician can put a black cover
   over the computer's screen while they work. On a support session (a code) the person at
   the computer is asked first; on an always-connected computer it starts straight away. The
-  cover says remote support is in progress, the banner and its *End session* button stay
-  above it, it goes away when the last technician leaves, and on/off is in the audit log.
+  cover says remote support is in progress, the banner stays above it, it goes away when
+  the last technician leaves, and on/off is in the audit log.
 - **Screens in the console:** once a session is allowed, the connector sends a small picture
   of the screen (480 px wide) every 3 seconds; every session in the list shows it. The
   selected session's card shows the screen live, with mouse and keyboard, so the team can

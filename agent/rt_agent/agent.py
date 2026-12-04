@@ -25,7 +25,7 @@ log = logging.getLogger("rt.agent")
 THUMB_SECONDS = 3
 THUMB_WIDTH = 480
 
-VERSION = "0.2.0"  # 0.2.0: screen previews and Hide screen
+VERSION = "0.3.0"  # 0.3.0: no End session button for the person at the computer
 
 
 class Stop(Exception):
@@ -239,15 +239,15 @@ class Agent:
                 stats.cancel()
                 thumbs.cancel()
 
-    # def _update_banner(self) -> None:
-    #     if self.operators:
-    #         names = ", ".join(sorted(set(self.operators.values())))
-    #         hidden = " (your screen is hidden while they work)" if self.privacy else ""
-    #         self.ui.set_status(f"{names} can see and control this computer{hidden}", active=True)
-    #     elif self.unattended:
-    #         pass  # nobody connected: no banner needed on an unattended machine
-    #     else:
-    #         self.ui.set_status(f"Connected to {self.technician}. They see a small preview of your screen.", active=False)
+    def _update_banner(self) -> None:
+        if self.operators:
+            names = ", ".join(sorted(set(self.operators.values())))
+            hidden = " (your screen is hidden while they work)" if self.privacy else ""
+            self.ui.set_status(f"{names} can see and control this computer{hidden}", active=True)
+        elif self.unattended:
+            pass  # nobody connected: no banner needed on an unattended machine
+        else:
+            self.ui.set_status(f"Connected to {self.technician}. They see a small preview of your screen.", active=False)
 
     async def _capture_loop(self) -> None:
         while True:
