@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import {
-  IconCamera, IconChat, IconCheck, IconChevronDown, IconClipboard, IconFolder, IconFullscreen, IconInfo, IconKeyboard, IconMonitor,
+  IconCamera, IconChat, IconEyeOff, IconCheck, IconChevronDown, IconClipboard, IconFolder, IconFullscreen, IconInfo, IconKeyboard, IconMonitor,
   IconPower, IconShield, IconTerminal, IconX,
 } from '../components/Icons'
 import { type Bus, type ChatLine, ChatPanel, FilesPanel, InfoPanel, TerminalPanel } from '../components/SessionPanels'
@@ -77,6 +77,8 @@ export default function SessionWindow() {
   const [revealBar, setRevealBar] = useState(false)
   const [viewSize, setViewSize] = useState<{ w: number; h: number } | null>(null)
   const [warning, setWarning] = useState<string | null>(null)
+  // The person's screen is hidden behind a black cover (always-connected computers only).
+  const [privacy, setPrivacy] = useState(false)
 
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const viewerRef = useRef<HTMLDivElement>(null)
@@ -122,7 +124,7 @@ export default function SessionWindow() {
           setAgentConnected(!!m.connected)
           setConsent(!!m.consent)
           setDeclined(!!m.declined)
-          if (!m.connected) decoderRef.current?.reset()
+          if (!m.connected) { decoderRef.current?.reset(); setPrivacy(false) }
           if (m.info) setInfo(m.info as GuestInfo)
           break
         case 'monitors':
@@ -144,6 +146,10 @@ export default function SessionWindow() {
         }
         case 'clipboard':
           setRemoteClipboard(m.text as string)
+          break
+        case 'privacy':
+          setPrivacy(!!m.on)
+          if (m.error) flash(m.error as string)
           break
         case 'warning':
           setWarning(m.message as string)
@@ -470,6 +476,11 @@ export default function SessionWindow() {
             </>
           )}
         </Dropdown>
+        {session?.mode === 'unattended' && (
+          <ToolButton onClick={() => socket.send({ type: 'privacy', on: !privacy })} disabled={!live} active={privacy} icon={<IconEyeOff />}
+            label={privacy ? 'Screen hidden' : undefined}
+            title={privacy ? 'Show the screen to the person at the computer again' : 'Hide the screen from the person at the computer (Windows). They see a notice and can still end the session.'} />
+        )}
         <ToolButton onClick={screenshot} disabled={!frameSize || !!ended} icon={<IconCamera />} title="Save a screenshot" />
         <ToolButton onClick={fullscreen} disabled={!live} icon={<IconFullscreen />} title={isFullscreen ? 'Exit full screen' : 'Full screen'} active={isFullscreen} />
       </div>

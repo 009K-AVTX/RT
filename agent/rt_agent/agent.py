@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import io
 import json
 import logging
 import secrets
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import numpy as np
 import websockets
+from PIL import Image
 from websockets.asyncio.client import connect
 
 from . import tools
@@ -16,6 +20,10 @@ from .inputs import make_injector
 from .ui import BaseUI
 
 log = logging.getLogger("rt.agent")
+
+# Preview for the technician's console: a small picture of the screen every few seconds.
+THUMB_SECONDS = 5
+THUMB_WIDTH = 480
 
 VERSION = "0.1.0"
 
@@ -67,6 +75,7 @@ class Agent:
         self.uploads = tools.Uploads()
         self.stopping = False
         self.paused_until = 0.0
+        self.privacy = False  # the person's screen is hidden behind a black cover
 
         ui.on_end = self._ui_end
         ui.on_chat = self._ui_chat
@@ -103,6 +112,7 @@ class Agent:
             await self.ws.close()
 
     def _release(self) -> None:
+        self._set_privacy(False)
         if self.injector:
             self.injector.release_all()
         for t in self.terminals.values():
@@ -114,6 +124,24 @@ class Agent:
     def _init_capture(self) -> None:
         self.source = DemoSource() if self.demo else ScreenSource()
         self.monitors = self.source.monitors()
+
+    def _grab_thumb(self) -> str:
+        mon = self.monitors[min(self.monitor_index, len(self.monitors) - 1)]
+        img = Image.fromarray(np.ascontiguousarray(self.source.grab(mon)))
+        if img.width > THUMB_WIDTH:
+            img = img.resize((THUMB_WIDTH, max(1, round(img.height * THUMB_WIDTH / img.width))), Image.BILINEAR)
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=55)
+        return base64.b64encode(buf.getvalue()).decode()
+
+    def _set_privacy(self, on: bool) -> str | None:
+        """Shows or removes the black cover. Returns why it could not be shown, or None."""
+        if on == self.privacy:
+            return None
+        error = self.ui.set_privacy(on, self.monitors)
+        if error is None:
+            self.privacy = on
+        return error
 
     def _grab_encode(self) -> bytes | None:
         mon = self.monitors[min(self.monitor_index, len(self.monitors) - 1)]
@@ -189,6 +217,7 @@ class Agent:
 
             capture = asyncio.create_task(self._capture_loop())
             stats = asyncio.create_task(self._stats_loop())
+            thumbs = asyncio.create_task(self._thumb_loop())
             try:
                 async for raw in ws:
                     if isinstance(raw, bytes):
@@ -208,15 +237,17 @@ class Agent:
             finally:
                 capture.cancel()
                 stats.cancel()
+                thumbs.cancel()
 
     def _update_banner(self) -> None:
         if self.operators:
             names = ", ".join(sorted(set(self.operators.values())))
-            self.ui.set_status(f"{names} can see and control this computer", active=True)
+            hidden = " (your screen is hidden while they work)" if self.privacy else ""
+            self.ui.set_status(f"{names} can see and control this computer{hidden}", active=True)
         elif self.unattended:
             pass  # nobody connected: no banner needed on an unattended machine
         else:
-            self.ui.set_status(f"Connected to {self.technician}. Nobody is viewing your screen.", active=False)
+            self.ui.set_status(f"Connected to {self.technician}. They see a small preview of your screen.", active=False)
 
     async def _capture_loop(self) -> None:
         while True:
@@ -228,6 +259,17 @@ class Agent:
             if data:
                 await self.send(data)
             await asyncio.sleep(max(0.0, 1.0 / self.fps - (time.monotonic() - started)))
+
+    async def _thumb_loop(self) -> None:
+        """Keeps the preview in the technician's console up to date. Only runs once the
+        session is allowed (attended sessions start it after the person clicks Allow)."""
+        while True:
+            try:
+                data = await self.loop.run_in_executor(self.exe, self._grab_thumb)
+                await self.send({"type": "thumb", "data": data})
+            except Exception:
+                log.debug("preview failed", exc_info=True)
+            await asyncio.sleep(THUMB_SECONDS)
 
     async def _stats_loop(self) -> None:
         while True:
@@ -263,11 +305,22 @@ class Agent:
             self.operators.pop(op, None)
             for tid in [k for k, v in self.terminals.items() if v.op == op]:
                 self.terminals.pop(tid).close()
-            if not self.operators and self.injector:
-                self.injector.release_all()
+            if not self.operators:
+                if self.injector:
+                    self.injector.release_all()
+                if self.privacy:
+                    await asyncio.to_thread(self._set_privacy, False)
+                    await self.send({"type": "privacy", "on": False})
             self._update_banner()
         elif t == "request_keyframe":
             self.force_key = True
+        elif t == "privacy":
+            # Only on always-connected computers; the server checks this too.
+            on = bool(msg.get("on"))
+            error = "Hiding the screen is only for always-connected computers." if on and not self.unattended \
+                else await asyncio.to_thread(self._set_privacy, on)
+            await self.send({"type": "privacy", "on": self.privacy, **({"error": error, "op": op} if error else {})})
+            self._update_banner()
         elif t in ("mouse", "key", "type_text", "special_key"):
             if self.injector is None or mon is None:
                 return

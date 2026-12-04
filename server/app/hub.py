@@ -15,6 +15,8 @@ Server -> operator: JSON text + binary screen frames
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import contextlib
 import json
 import logging
@@ -51,7 +53,11 @@ OPERATOR_TO_AGENT = {
     "fs_list", "fs_download", "fs_upload_begin", "fs_upload_chunk", "fs_upload_end",
     "term_open", "term_input", "term_resize", "term_close",
     "sysinfo",
+    "privacy",
 }
+
+# Largest preview picture kept from a computer (a 480 px wide JPEG is far smaller).
+THUMB_MAX_BYTES = 256 * 1024
 
 # Queue depth above which screen frames to a slow operator are dropped.
 FRAME_QUEUE_LIMIT = 6
@@ -80,6 +86,7 @@ class AgentConn:
     consent: bool
     info: dict[str, Any] = field(default_factory=dict)
     instance: str = ""  # random id of the connector run (attended reconnects)
+    thumb: bytes | None = None  # latest preview picture (JPEG) for the console
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
@@ -102,6 +109,10 @@ class Hub:
     def agent_consent(self, session_id: int) -> bool:
         a = self.agents.get(session_id)
         return bool(a and a.consent)
+
+    def thumb(self, session_id: int) -> bytes | None:
+        a = self.agents.get(session_id)
+        return a.thumb if a and a.consent else None
 
     def operator_count(self, session_id: int) -> int:
         return len(self.operators.get(session_id, {}))
@@ -311,6 +322,15 @@ class Hub:
             self._broadcast_ops(sid, {"type": "guest_ended"})
             return
 
+        if mtype == "thumb":
+            # Kept for the console's preview, never relayed to session windows.
+            if agent.consent:
+                with contextlib.suppress(binascii.Error, ValueError, TypeError):
+                    data = base64.b64decode(str(msg.get("data", "")), validate=True)
+                    if 0 < len(data) <= THUMB_MAX_BYTES and data[:2] == b"\xff\xd8":
+                        agent.thumb = data
+            return
+
         if mtype == "info":
             agent.info = msg.get("info") or agent.info
 
@@ -381,6 +401,17 @@ class Hub:
                 agent = self.agents.get(session_id)
                 if agent is None or not agent.consent:
                     continue
+                if mtype == "privacy":
+                    if agent.mode != "unattended":
+                        self._queue_op(op, {"type": "privacy", "on": False,
+                                            "error": "Hiding the screen is only for always-connected computers."})
+                        continue
+                    db = SessionLocal()
+                    try:
+                        audit(db, "privacy_on" if msg.get("on") else "privacy_off", user_id=op.user_id,
+                              session_id=session_id, ip=ip)
+                    finally:
+                        db.close()
                 if mtype in ("term_open", "fs_download", "fs_upload_begin"):
                     db = SessionLocal()
                     try:

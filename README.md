@@ -36,8 +36,15 @@ computers side by side.
 
 - **Attended:** nothing is shared until the person at the computer clicks *Allow*.
 - **While anyone is connected**, a banner stays on top of the remote screen showing who is
-  connected, with *Chat* and *End session* buttons. There is deliberately no "blank the
-  customer's screen" feature.
+  connected, with *Chat* and *End session* buttons.
+- **Hide screen** (always-connected Windows computers only, Windows 10 version 2004 or later):
+  the technician can put a black cover over the computer's screen while they work. It says
+  remote support is in progress, the banner and its *End session* button stay above it, it
+  goes away when the last technician leaves, and turning it on or off is in the audit log.
+  Support sessions with a code (people outside the team) cannot be hidden.
+- **Preview:** once a session is allowed, the connector sends a small picture of the screen
+  (480 px wide) every 5 seconds for the console's session card. On support sessions the
+  banner says so.
 - **Unattended** access needs a one-time install token run on the computer itself.
   Removing the device in the console disables the agent remotely.
 - Every sign-in, connection, consent decision, terminal, file transfer and session end is

@@ -23,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -116,15 +117,19 @@ async def technician_window(base_ws: str, sid: int, token: str, results: dict) -
                     await asyncio.sleep(1.5)
                     await ws.send(json.dumps({"type": "term_input", "term": "t1", "data": term_cmd}))
                     await ws.send(json.dumps({"type": "chat", "text": "hello from tech"}))
+                    # A support session (not an always-connected computer) cannot hide the screen.
+                    await ws.send(json.dumps({"type": "privacy", "on": True}))
                 continue
             msg = json.loads(m)
             if msg["type"] == "term_output":
                 results["term"] += msg["data"]
+            elif msg["type"] == "privacy":
+                results["privacy"] = msg
             elif msg["type"] == "fs_list_result":
                 results["fs_entries"] = len(msg["entries"])
             else:
                 results["types"].append(msg["type"])
-            if results.get("fs_entries") is not None and "TERM_42" in results["term"]:
+            if results.get("fs_entries") is not None and "TERM_42" in results["term"] and "privacy" in results:
                 break
 
 
@@ -193,6 +198,15 @@ async def run(args) -> int:
         check("monitors" in results["types"] and "sysinfo" in results["types"], "monitor list and system info sent", failures)
         check(results.get("fs_entries") is not None, f"file listing works ({results.get('fs_entries')} entries)", failures)
         check("TERM_42" in results["term"], "remote terminal runs commands", failures)
+        req = urllib.request.Request(f"{base}/api/sessions/{sess['id']}/thumb", headers={"Authorization": f"Bearer {api.token}"})
+        try:
+            with urllib.request.urlopen(req) as r:
+                thumb = (r.headers.get("Content-Type"), r.read()[:2])
+        except urllib.error.HTTPError as e:
+            thumb = (f"HTTP {e.code}", b"")
+        check(thumb == ("image/jpeg", b"\xff\xd8"), f"screen preview for the console ({thumb[0]})", failures)
+        p = results.get("privacy") or {}
+        check(p.get("on") is False and bool(p.get("error")), "hiding the screen is refused for a support session", failures)
         check(bool(listing["guest_info"].get("hostname")), f"computer name reported ({listing['guest_info'].get('hostname')})", failures)
 
         api("POST", f"/api/sessions/{sess['id']}/end", {})

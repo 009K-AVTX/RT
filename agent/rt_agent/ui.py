@@ -3,6 +3,9 @@
 - A consent prompt before any attended session starts sharing.
 - A banner that stays on top for as long as a technician is connected, with
   Chat and End session buttons. It cannot be hidden from the technician's side.
+- On always-connected computers, a black cover the technician can put over the screen
+  while they work (Windows 10 2004 and later). It says remote support is in progress,
+  the banner stays above it, and the technician still sees the real screen.
 
 TkUI is used when tkinter is available (standard on Windows/macOS Python).
 ConsoleUI is the fallback for headless machines and testing.
@@ -31,6 +34,10 @@ class BaseUI:
     def get_clipboard(self) -> str: return ""
     def set_clipboard(self, text: str) -> None: ...
     def quit(self) -> None: ...
+
+    def set_privacy(self, on: bool, monitors: list) -> str | None:
+        """Shows or removes the black cover. Returns why it could not be shown, or None."""
+        return "This computer cannot hide its screen." if on else None
 
 
 class ConsoleUI(BaseUI):
@@ -101,6 +108,7 @@ class TkUI(BaseUI):
         self.banner = None
         self.chat_win = None
         self.chat_log = None
+        self.covers: list = []
 
     # Everything that touches Tk runs on the Tk thread via this queue.
     def _call(self, fn, *args):
@@ -187,6 +195,69 @@ class TkUI(BaseUI):
             self.banner.deiconify()
             self.banner.lift()
         self._call(do)
+
+    # ---- black cover (Windows only) --------------------------------------------------
+    COVER_TEXT = ("Remote support in progress\n\n"
+                  "Your IT team has hidden this screen while they work on the computer.\n"
+                  "Use End session in the banner at the top to stop them at any time.")
+
+    def set_privacy(self, on: bool, monitors: list) -> str | None:
+        if not on:
+            self._call(self._remove_covers)
+            return None
+        if sys.platform != "win32":
+            return "Hiding the screen works on Windows computers only."
+        if not monitors:
+            return "No screen was found to hide."
+        return self._call(self._show_covers, monitors)
+
+    def _remove_covers(self) -> None:
+        for w in self.covers:
+            try:
+                w.destroy()
+            except Exception:
+                pass
+        self.covers = []
+
+    def _show_covers(self, monitors: list) -> str | None:
+        import ctypes
+
+        tk = self.tk
+        user32 = ctypes.windll.user32
+        GWL_EXSTYLE = -20
+        # Layered + transparent: clicks and the technician's mouse go through to the windows
+        # below. No-activate + tool window: never takes the keyboard, not on the taskbar.
+        EX = 0x00080000 | 0x00000020 | 0x08000000 | 0x00000080
+        WDA_EXCLUDEFROMCAPTURE = 0x11  # shown on the monitor, left out of screen capture
+        self._remove_covers()
+        for m in monitors:
+            w = tk.Toplevel(self.root, bg="black")
+            w.overrideredirect(True)
+            w.geometry(f"{m.width}x{m.height}+{m.left}+{m.top}")
+            w.attributes("-topmost", True)
+            tk.Label(w, text=self.COVER_TEXT, fg="#d0d4dc", bg="black", justify="center",
+                     font=("Segoe UI", 16)).place(relx=0.5, rely=0.5, anchor="center")
+            w.update_idletasks()
+            self.covers.append(w)
+            hwnd = user32.GetParent(w.winfo_id()) or w.winfo_id()
+            user32.SetWindowLongW(hwnd, GWL_EXSTYLE, user32.GetWindowLongW(hwnd, GWL_EXSTYLE) | EX)
+            user32.SetLayeredWindowAttributes(hwnd, 0, 255, 2)  # LWA_ALPHA, fully opaque
+            # Without capture exclusion the technician would see the cover too: refuse.
+            if not user32.SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE):
+                self._remove_covers()
+                return "This version of Windows cannot hide the screen (needs Windows 10 version 2004 or later)."
+        self._keep_banner_on_top()
+        return None
+
+    def _keep_banner_on_top(self) -> None:
+        """The banner and chat stay above the cover for as long as it is shown."""
+        if not self.covers:
+            return
+        for w in (self.banner, self.chat_win):
+            if w is not None and w.winfo_exists():
+                w.lift()
+                w.attributes("-topmost", True)
+        self.root.after(1500, self._keep_banner_on_top)
 
     def _confirm_end(self):
         from tkinter import messagebox

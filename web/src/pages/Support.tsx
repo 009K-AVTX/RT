@@ -8,7 +8,7 @@ import {
 } from '../components/Icons'
 import { ACTION_LABELS, type AuditRow } from '../components/SessionBits'
 import { Avatar, CopyButton, Dropdown, MenuItem, OsIcon, type Tone, useToast } from '../components/ui'
-import { type SupportSession, api, apiUrl, joinUrl, patch, post } from '../lib/api'
+import { type SupportSession, api, apiImage, apiUrl, joinUrl, patch, post } from '../lib/api'
 import { ago, bytes, dateTime, osIcon } from '../lib/format'
 import { matches } from '../lib/search'
 import { computerName, isActive, isLive, useStore } from '../lib/store'
@@ -493,7 +493,7 @@ function StartTab({ s, audit, latency, isOpen, nameRef }: {
             <IconFullscreen />Full screen
           </button>
         </div>
-        <Preview name={computerName(s)} connected={connected} live={live} now={now} />
+        <Preview sessionId={s.id} name={computerName(s)} connected={connected} live={live} now={now} />
         <dl className="mt-2.5 grid grid-cols-3 divide-x divide-line pb-0.5">
           <Stat label="Host" tone={host[0]} value={host[1]} />
           <Stat label="Remote" tone={remote[0]} value={remote[1]} />
@@ -564,15 +564,39 @@ function Stat({ label, value, tone, title }: { label: string; value: string; ton
   )
 }
 
+/** The latest small picture of the computer's screen, refreshed every few seconds while it is connected. */
+function useThumb(sessionId: number, on: boolean) {
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    if (!on) { setUrl(null); return }
+    let alive = true
+    const load = async () => {
+      if (document.hidden) return
+      const next = await apiImage(`/sessions/${sessionId}/thumb`).catch(() => null)
+      if (!alive) { if (next) URL.revokeObjectURL(next); return }
+      // Keep the last picture through a missed refresh.
+      if (next) setUrl(next) // the previous one is revoked by the effect below
+    }
+    load()
+    const t = window.setInterval(load, 5000)
+    return () => { alive = false; window.clearInterval(t) }
+  }, [sessionId, on])
+  useEffect(() => () => { if (url) URL.revokeObjectURL(url) }, [url])
+  return url
+}
+
 /**
- * The picture in the status card. It is a drawing, not the remote screen: the server only
- * receives a computer's screen while a technician has its session window open.
+ * The picture in the status card: the computer's real screen, as a small picture the
+ * connector sends every few seconds once the session is allowed. Until the first one
+ * arrives (or while the computer is offline), a drawing stands in for it.
  */
-function Preview({ name, connected, live, now }: { name: string; connected: boolean; live: boolean; now: number }) {
+function Preview({ sessionId, name, connected, live, now }: { sessionId: number; name: string; connected: boolean; live: boolean; now: number }) {
   const clock = new Date(now).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  const thumb = useThumb(sessionId, live)
   return (
     <div className="relative aspect-[2/1] w-full overflow-hidden rounded-lg bg-gradient-to-br from-[#182746] to-[#0d1730] select-none" aria-hidden>
-      <div className={`absolute inset-0 transition ${live ? '' : 'opacity-35 saturate-0'}`}>
+      {thumb && live && <img src={thumb} alt="" className="absolute inset-0 size-full bg-black object-contain" />}
+      <div className={`absolute inset-0 transition ${thumb && live ? 'hidden' : live ? '' : 'opacity-35 saturate-0'}`}>
         {/* a light window */}
         <div className="absolute top-[11%] left-[7%] h-[62%] w-[54%] overflow-hidden rounded-[5px] bg-white shadow-[0_12px_30px_-10px_rgb(0_0_0/0.6)]">
           <div className="flex h-[11%] items-center gap-[3px] border-b border-slate-200 bg-slate-50 pl-[3%]">

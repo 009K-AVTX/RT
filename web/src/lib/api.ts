@@ -101,6 +101,14 @@ export async function api<T = unknown>(path: string, init: RequestInit = {}): Pr
   return (await res.json()) as T
 }
 
+/** A picture from the backend, as an object URL (revoke it when done), or null if there is none. */
+export async function apiImage(path: string): Promise<string | null> {
+  const token = getToken()
+  const res = await fetch(apiUrl(`/api${path}`), { cache: 'no-store', headers: token ? { Authorization: `Bearer ${token}` } : {} })
+  if (!res.ok) return null
+  return URL.createObjectURL(await res.blob())
+}
+
 export const post = <T,>(path: string, body: unknown = {}) => api<T>(path, { method: 'POST', body: JSON.stringify(body) })
 export const patch = <T,>(path: string, body: unknown) => api<T>(path, { method: 'PATCH', body: JSON.stringify(body) })
 

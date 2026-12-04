@@ -92,6 +92,8 @@ export const ACTION_LABELS: Record<string, string> = {
   fs_upload_begin: 'uploaded a file',
   session_ended: 'ended the session',
   guest_ended_session: 'Team member ended the session',
+  privacy_on: 'hid the screen of the computer',
+  privacy_off: 'showed the screen of the computer again',
 }
 
 export function Drawer({ s, onClose }: { s: SupportSession; onClose: () => void }) {

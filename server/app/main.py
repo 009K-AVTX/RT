@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import desc
 from sqlalchemy.exc import IntegrityError
@@ -187,6 +187,15 @@ def _get_session(db: Session, session_id: int) -> SupportSession:
 @app.get("/api/sessions/{session_id}")
 def get_session(session_id: int, _: User = Depends(current_user), db: Session = Depends(get_db)):
     return session_out(_get_session(db, session_id))
+
+
+@app.get("/api/sessions/{session_id}/thumb")
+def session_thumb(session_id: int, _: User = Depends(current_user)):
+    """Latest small picture of the computer's screen, for the console's preview."""
+    data = hub.thumb(session_id)
+    if data is None:
+        raise HTTPException(404, "No preview")
+    return Response(content=data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @app.patch("/api/sessions/{session_id}")
