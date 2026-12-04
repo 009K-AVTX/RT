@@ -111,6 +111,8 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
   const [bulkFileSending, setBulkFileSending] = useState(false)
   const bulkFileRef = useRef<HTMLInputElement>(null)
   const [filter, setFilter] = useState<SessionFilter>('all')
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [paletteQuery, setPaletteQuery] = useState('')
   // Sessions picked for Join whose window the browser did not open (pop-ups blocked).
   const [notOpened, setNotOpened] = useState<number[]>([])
   const searchRef = useRef<HTMLInputElement>(null)
@@ -164,6 +166,23 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
     { key: 'in_session' as const, label: 'In session', items: rows.filter((s) => bucketOf(s) === 'in_session') },
     { key: 'waiting' as const, label: 'Waiting', items: rows.filter((s) => bucketOf(s) === 'waiting') },
   ].filter((sec) => filter === 'all' || filter === sec.key)), [rows, filter])
+  const paletteResults = useMemo(() => {
+    const q = paletteQuery.trim().toLowerCase()
+    return (q ? open.filter((s) => matches(s, q)) : open).slice(0, 40)
+  }, [open, paletteQuery])
+
+  // Cmd/Ctrl+K opens the jump-to palette; Escape closes it.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault(); setPaletteQuery(''); setPaletteOpen((v) => !v)
+      } else if (e.key === 'Escape') {
+        setPaletteOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   const targets = checkedRows.length ? checkedRows : selected ? [selected] : []
   const joinable = targets.filter((s) => isLive(s) || openWindows.has(s.id))
 
@@ -302,6 +321,12 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
             )}
           </Dropdown>
         </div>
+        <button onClick={() => { setPaletteQuery(''); setPaletteOpen(true) }}
+          className="mt-2 flex h-8 w-full items-center gap-2 rounded-md border border-line bg-surface px-2.5 text-[12px] text-muted transition-colors hover:border-accent/40 hover:text-fg">
+          <IconSearch className="size-[14px] shrink-0" />
+          <span className="flex-1 text-left">Jump to...</span>
+          <span className="kbd">⌘K</span>
+        </button>
         <div className="eyebrow mt-6 mb-2 px-0.5">Sessions</div>
         <div className="space-y-0.5">
           {([
@@ -450,6 +475,36 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
       </section>
 
       {chatSession && <ChatBox key={chatSession.id} s={chatSession} status={statusOfRow(chatSession)} onClose={() => setChatFor(null)} />}
+
+      {paletteOpen && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 px-4 pt-[12vh]" onClick={() => setPaletteOpen(false)}>
+          <div className="w-[520px] max-w-full overflow-hidden rounded-xl border border-line bg-surface shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2.5 border-b border-line px-3.5">
+              <IconSearch className="size-4 shrink-0 text-muted" />
+              <input autoFocus value={paletteQuery} onChange={(e) => setPaletteQuery(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter' && paletteResults[0]) { select(paletteResults[0].id); setPaletteOpen(false) } }}
+                placeholder="Jump to a session by name or host"
+                className="h-12 flex-1 bg-transparent text-[13px] text-fg outline-none placeholder:text-muted" />
+              <span className="kbd shrink-0">Esc</span>
+            </div>
+            <div className="max-h-[320px] overflow-auto p-1.5">
+              {paletteResults.length === 0 ? (
+                <div className="px-3 py-6 text-center text-[12px] text-muted">No matching sessions</div>
+              ) : paletteResults.map((s) => {
+                const st = statusOfRow(s)
+                return (
+                  <button key={s.id} onClick={() => { select(s.id); setPaletteOpen(false) }}
+                    className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-surface-2">
+                    <span className={`size-2 shrink-0 rounded-full ${st.tone === 'ok' ? 'bg-ok' : st.tone === 'accent' ? 'bg-accent' : st.tone === 'warn' ? 'bg-warn' : 'bg-muted/50'}`} />
+                    <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-fg">{computerName(s) || s.name}</span>
+                    <span className="shrink-0 text-[11px] text-muted">{st.label}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
