@@ -183,7 +183,7 @@ class Agent:
             backoff = min(backoff * 2, 30)
 
     async def _session(self) -> None:
-        async with connect(ws_url(self.server), max_size=32 * 1024 * 1024, ping_interval=20, ping_timeout=20) as ws:
+        async with connect(ws_url(self.server), max_size=32 * 1024 * 1024, ping_interval=20, ping_timeout=40) as ws:
             self.ws = ws
             info = await asyncio.to_thread(tools.system_info, VERSION)
             hello = {"type": "hello", "version": VERSION, "info": info, "instance": self.instance}

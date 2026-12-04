@@ -83,6 +83,7 @@ export type AuditRow = { at: string; action: string; user: string; detail: strin
 export const ACTION_LABELS: Record<string, string> = {
   session_created: 'created the session',
   agent_connected: 'Computer connected',
+  agent_offline: 'Computer went offline',
   consent_granted: 'Team member allowed access',
   consent_declined: 'Team member refused access',
   operator_joined: 'opened the screen',

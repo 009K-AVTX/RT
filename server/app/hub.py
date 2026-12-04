@@ -28,7 +28,7 @@ from typing import Any
 from fastapi import WebSocket, WebSocketDisconnect
 from starlette.websockets import WebSocketState
 
-from .config import ORG_NAME
+from .config import ORG_NAME, RECONNECT_GRACE_SECONDS
 from .db import SessionLocal
 from .models import ChatMessage, Device, SupportSession, User
 from .security import audit, hash_token, user_from_token
@@ -283,9 +283,34 @@ class Hub:
             pass
         finally:
             if self.agents.get(session_id) is agent:
+                # The connection dropped. Do NOT remove the session and do NOT mark it offline
+                # yet: give it a grace window to come back on its own (brief drop, sleep/wake).
+                self._schedule_offline(session_id, agent, device_id)
+
+    def _schedule_offline(self, session_id: int, agent: AgentConn, device_id: int | None) -> None:
+        """A machine's connection dropped. Keep the row and keep showing it connected for a
+        grace window; only if this same dead connection is still the current one after the
+        window do we tell the console it is offline. A reconnect inside the window replaces
+        this object, so no offline is shown. Nothing here removes the session."""
+        async def grace() -> None:
+            await asyncio.sleep(RECONNECT_GRACE_SECONDS)
+            if self.agents.get(session_id) is agent:  # still this dead connection: now offline
                 del self.agents[session_id]
                 self._broadcast_ops(session_id, {"type": "agent_status", "connected": False})
                 self._mark_device_seen(device_id)
+                self._log_session_event(session_id, "agent_offline",
+                                        f"disconnected, no reconnect within {RECONNECT_GRACE_SECONDS}s")
+        asyncio.create_task(grace())
+
+    def _log_session_event(self, session_id: int, action: str, reason: str) -> None:
+        """One audit line per session state change, with its trigger, so a row going offline
+        (or being removed) can always be traced to what fired it."""
+        log.info("session %s: %s (%s)", session_id, action, reason)
+        db = SessionLocal()
+        try:
+            audit(db, action, session_id=session_id, detail=reason[:500])
+        finally:
+            db.close()
 
     def _resolve_agent(self, db, hello: dict) -> tuple[SupportSession | None, Device | None, str | None]:
         if hello.get("device_token"):

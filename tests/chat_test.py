@@ -162,7 +162,7 @@ async def main(env):
 
 if __name__ == "__main__":
     tmp = tempfile.mkdtemp()
-    env = {"RT_DATA_DIR": tmp, "RT_SECRET_KEY": "test-secret-key-test-secret-key-0123456789"}
+    env = {"RT_DATA_DIR": tmp, "RT_SECRET_KEY": "test-secret-key-test-secret-key-0123456789", "RT_RECONNECT_GRACE_SECONDS": "0"}
     srv = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(PORT), "--log-level", "warning"],
                            cwd=ROOT, env={**os.environ, **env})
     try:

@@ -10,7 +10,7 @@ WorkingDirectory=/opt/rt/server
 EnvironmentFile=/etc/rt-server.env
 # One worker: live sessions are held in memory, so every agent and technician
 # window for a session must reach the same process.
-ExecStart=/opt/rt/server/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8010 --workers 1 --proxy-headers --ws-ping-interval 10 --ws-ping-timeout 10
+ExecStart=/opt/rt/server/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8010 --workers 1 --proxy-headers --ws-ping-interval 20 --ws-ping-timeout 20
 Restart=always
 RestartSec=3
 NoNewPrivileges=true

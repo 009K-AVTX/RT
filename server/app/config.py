@@ -47,3 +47,7 @@ ORG_NAME = os.environ.get("RT_ORG_NAME", "Remote Support")
 CORS_ORIGINS = [o for o in os.environ.get("RT_CORS_ORIGINS", "http://localhost:5173").split(",") if o]
 
 SESSION_CODE_TTL_HOURS = int(os.environ.get("RT_SESSION_CODE_TTL_HOURS", "24"))
+
+# Grace period after a machine's connection drops before the console is told it is offline.
+# A brief drop or sleep/wake inside this window reconnects without ever showing offline.
+RECONNECT_GRACE_SECONDS = int(os.environ.get("RT_RECONNECT_GRACE_SECONDS", "90"))
