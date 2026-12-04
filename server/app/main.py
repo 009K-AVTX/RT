@@ -131,6 +131,7 @@ def session_out(s: SupportSession, chat: tuple[int, int] = (0, 0)) -> dict:
         "code": s.code,
         "created_at": _iso(s.created_at),
         "expires_at": _iso(s.expires_at),
+        "used_at": _iso(s.used_at),
         "ended_at": _iso(s.ended_at),
         "created_by": s.creator.name if s.creator else "",
         "notes": s.notes,
@@ -220,6 +221,10 @@ def new_code(session_id: int, request: Request, user: User = Depends(current_use
         if not db.query(SupportSession).filter(SupportSession.code == code).first():
             break
     s.code = code
+<<<<<<< ours
+=======
+    s.used_at = None
+>>>>>>> theirs
     s.expires_at = datetime.now(timezone.utc) + timedelta(hours=SESSION_CODE_TTL_HOURS)
     db.commit()
     audit(db, "session_new_code", user_id=user.id, session_id=s.id, ip=client_ip(request))
