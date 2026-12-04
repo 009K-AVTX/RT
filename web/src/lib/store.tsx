@@ -51,6 +51,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
     ch.postMessage({ type: 'ping' } satisfies WindowMessage)
     const t = window.setInterval(() => {
+      // Windows in the background answer this even when the browser slows their own timers,
+      // so an open window is not mistaken for a closed one (and loaded again by Join).
+      ch.postMessage({ type: 'ping' } satisfies WindowMessage)
       setSeen((s) => {
         const n = new Map([...s].filter(([, at]) => Date.now() - at < 6000))
         return n.size === s.size ? s : n

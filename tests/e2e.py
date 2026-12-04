@@ -117,7 +117,7 @@ async def technician_window(base_ws: str, sid: int, token: str, results: dict) -
                     await asyncio.sleep(1.5)
                     await ws.send(json.dumps({"type": "term_input", "term": "t1", "data": term_cmd}))
                     await ws.send(json.dumps({"type": "chat", "text": "hello from tech"}))
-                    # A support session (not an always-connected computer) cannot hide the screen.
+                    # A computer that cannot hide its screen (here: no Windows cover) says so.
                     await ws.send(json.dumps({"type": "privacy", "on": True}))
                 continue
             msg = json.loads(m)
@@ -206,7 +206,7 @@ async def run(args) -> int:
             thumb = (f"HTTP {e.code}", b"")
         check(thumb == ("image/jpeg", b"\xff\xd8"), f"screen preview for the console ({thumb[0]})", failures)
         p = results.get("privacy") or {}
-        check(p.get("on") is False and bool(p.get("error")), "hiding the screen is refused for a support session", failures)
+        check(p.get("on") is False and bool(p.get("error")), f"hide screen answered ({p.get('error')})", failures)
         check(bool(listing["guest_info"].get("hostname")), f"computer name reported ({listing['guest_info'].get('hostname')})", failures)
 
         api("POST", f"/api/sessions/{sess['id']}/end", {})

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import type { Dialog } from '../components/AppShell'
+import LiveScreen from '../components/LiveScreen'
 import {
   IconBubble, IconCheck, IconCrosshair, IconDownload, IconFile, IconFullscreen, IconHistory, IconHourglass, IconJoin,
   IconLifebuoy, IconMaximize, IconMonitor, IconMore, IconNotes, IconPencil, IconPlus, IconSearch, IconServer,
@@ -276,6 +277,7 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
             </div>
           ) : rows.map((s) => (
             <Row key={s.id} s={s} selected={selected?.id === s.id} checked={checked.has(s.id)}
+              showThumb={selected?.id !== s.id || openWindows.has(s.id)}
               onSelect={() => select(s.id)} onCheck={(on) => toggle(s.id, on)}
               onJoin={() => { if (isLive(s) || openWindows.has(s.id)) openSessionWindow(s.id, { isOpen: openWindows.has(s.id) }) }} />
           ))}
@@ -318,19 +320,25 @@ function ToolButton({ children, onClick, disabled, title, active }: { children: 
   )
 }
 
-function Row({ s, selected, checked, onSelect, onCheck, onJoin }: {
-  s: SupportSession; selected: boolean; checked: boolean; onSelect: () => void; onCheck: (on: boolean) => void; onJoin: () => void
+function Row({ s, selected, checked, showThumb, onSelect, onCheck, onJoin }: {
+  s: SupportSession; selected: boolean; checked: boolean; showThumb: boolean; onSelect: () => void; onCheck: (on: boolean) => void; onJoin: () => void
 }) {
   const st = statusOfRow(s)
+  const live = isLive(s)
+  // The selected session is live in the detail card already: no need to fetch its picture here too.
+  const thumb = useThumb(s.id, live && showThumb)
   return (
     <div role="button" tabIndex={0} aria-current={selected} onClick={onSelect} onDoubleClick={onJoin}
       onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onSelect() }}
-      className={`flex h-[54px] cursor-pointer items-center gap-2.5 rounded-lg border pr-2.5 pl-[11px] outline-none transition-colors focus-visible:ring-4 focus-visible:ring-(--ring) ${selected ? 'border-accent/25 bg-accent-soft/70' : 'border-transparent hover:bg-surface-2'}`}>
+      className={`flex h-[62px] cursor-pointer items-center gap-2.5 rounded-lg border pr-2.5 pl-[11px] outline-none transition-colors focus-visible:ring-4 focus-visible:ring-(--ring) ${selected ? 'border-accent/25 bg-accent-soft/70' : 'border-transparent hover:bg-surface-2'}`}>
       <Check label={`Select ${s.name}`} checked={checked} onChange={onCheck} />
-      <span className="relative grid size-8 shrink-0 place-items-center rounded-lg border border-line bg-surface text-fg-2">
-        <IconMonitor className="size-[15px]" strokeWidth={1.75} />
-        <span className={`absolute -right-[3px] -bottom-[3px] size-2.5 rounded-full ring-2 ring-surface ${DOT[st.tone]}`} />
-      </span>
+      <button type="button" disabled={!live} onClick={(e) => { e.stopPropagation(); onJoin() }} onDoubleClick={(e) => e.stopPropagation()}
+        title={live ? 'Open in its own window' : undefined} aria-label={`Open ${s.name} in its own window`}
+        className="group relative grid h-[45px] w-[80px] shrink-0 place-items-center overflow-hidden rounded-md border border-line bg-[#0d1730] text-white/50 enabled:cursor-zoom-in">
+        {thumb && live ? <img src={thumb} alt="" className="size-full object-cover" /> : <IconMonitor className="size-[15px]" strokeWidth={1.75} />}
+        {live && <span className="absolute inset-0 grid place-items-center bg-black/45 opacity-0 transition-opacity group-hover:opacity-100"><IconMaximize className="size-4 text-white" /></span>}
+        <span className={`absolute right-1 bottom-1 size-2 rounded-full ring-2 ring-black/40 ${DOT[st.tone]}`} />
+      </button>
       <span className="min-w-0 flex-1 leading-tight">
         <span className="block truncate font-mono text-[12px] font-bold tracking-wide text-fg">{s.name}</span>
         <span className="mt-1 block truncate text-[11px] text-muted">Host: {computerName(s) || '—'}</span>
@@ -463,14 +471,14 @@ function StartTab({ s, audit, latency, isOpen, nameRef }: {
   if (s.mode === 'unattended') {
     if (live) {
       note = { tone: 'ok', icon: <IconCheck />, text: 'This computer is always connected.' }
-      hint = 'Click Join to start. It starts without asking, and the person at the computer sees an indicator and a notice.'
+      hint = 'Work on it in the screen above, or click Join to open it in its own window. It starts without asking, and the person at the computer sees an indicator and a notice.'
     } else {
       note = { tone: 'idle', icon: <IconHourglass />, text: 'This computer is offline.' }
       hint = 'It connects again by itself when it is switched on and online. Join becomes available then.'
     }
   } else if (live) {
     note = { tone: 'ok', icon: <IconCheck />, text: 'The guest allowed the connection.' }
-    hint = 'Click Join to start. The person at the computer sees an indicator and can end the session at any time.'
+    hint = 'Work on it in the screen above, or click Join to open it in its own window. The person at the computer sees an indicator and can end the session at any time.'
   } else if (connected) {
     note = { tone: 'warn', icon: <IconHourglass />, text: 'Waiting for the guest to click Allow.' }
     hint = 'Their computer is asking them to allow the connection. Join becomes available as soon as they do.'
@@ -493,7 +501,8 @@ function StartTab({ s, audit, latency, isOpen, nameRef }: {
             <IconFullscreen />Full screen
           </button>
         </div>
-        <Preview sessionId={s.id} name={computerName(s)} connected={connected} live={live} now={now} />
+        <Preview sessionId={s.id} name={computerName(s)} connected={connected} live={live} now={now} isOpen={isOpen}
+          onPopOut={() => openSessionWindow(s.id, { isOpen })} />
         <dl className="mt-2.5 grid grid-cols-3 divide-x divide-line pb-0.5">
           <Stat label="Host" tone={host[0]} value={host[1]} />
           <Stat label="Remote" tone={remote[0]} value={remote[1]} />
@@ -578,7 +587,7 @@ function useThumb(sessionId: number, on: boolean) {
       if (next) setUrl(next) // the previous one is revoked by the effect below
     }
     load()
-    const t = window.setInterval(load, 5000)
+    const t = window.setInterval(load, 3000)
     return () => { alive = false; window.clearInterval(t) }
   }, [sessionId, on])
   useEffect(() => () => { if (url) URL.revokeObjectURL(url) }, [url])
@@ -586,17 +595,31 @@ function useThumb(sessionId: number, on: boolean) {
 }
 
 /**
- * The picture in the status card: the computer's real screen, as a small picture the
- * connector sends every few seconds once the session is allowed. Until the first one
- * arrives (or while the computer is offline), a drawing stands in for it.
+ * The screen in the status card.
+ * - Allowed and not open in its own window: the computer's screen live, with mouse and
+ *   keyboard, so the team can work here without a separate window.
+ * - Open in its own window: the small picture the connector sends every few seconds.
+ * - Before that (or offline): a drawing stands in.
  */
-function Preview({ sessionId, name, connected, live, now }: { sessionId: number; name: string; connected: boolean; live: boolean; now: number }) {
+function Preview({ sessionId, name, connected, live, now, isOpen, onPopOut }: {
+  sessionId: number; name: string; connected: boolean; live: boolean; now: number; isOpen: boolean; onPopOut: () => void
+}) {
   const clock = new Date(now).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-  const thumb = useThumb(sessionId, live)
+  const inline = live && !isOpen
+  const [inlineState, setInlineState] = useState<'starting' | 'live' | 'lost'>('starting')
+  const thumb = useThumb(sessionId, live && (isOpen || inlineState !== 'live'))
+  const picture = inline ? inlineState === 'live' || !!thumb : live && !!thumb
   return (
-    <div className="relative aspect-[2/1] w-full overflow-hidden rounded-lg bg-gradient-to-br from-[#182746] to-[#0d1730] select-none" aria-hidden>
-      {thumb && live && <img src={thumb} alt="" className="absolute inset-0 size-full bg-black object-contain" />}
-      <div className={`absolute inset-0 transition ${thumb && live ? 'hidden' : live ? '' : 'opacity-35 saturate-0'}`}>
+    <div className="group relative aspect-[16/9] w-full overflow-hidden rounded-lg bg-gradient-to-br from-[#182746] to-[#0d1730] select-none">
+      {thumb && live && !(inline && inlineState === 'live') && <img src={thumb} alt="" className="absolute inset-0 size-full bg-black object-contain" />}
+      {inline && <LiveScreen key={sessionId} sessionId={sessionId} onState={setInlineState} />}
+      {live && (
+        <button type="button" onClick={onPopOut} title={isOpen ? 'Bring the session window to the front' : 'Open in its own window, with chat, files and terminal'}
+          className="absolute top-2 right-2 z-10 inline-flex items-center gap-1.5 rounded-md bg-black/55 px-2 py-1 text-[11px] font-medium text-white opacity-80 backdrop-blur transition hover:bg-black/75 hover:opacity-100">
+          <IconMaximize className="size-3" />{isOpen ? 'Show window' : 'Open in window'}
+        </button>
+      )}
+      <div aria-hidden className={`pointer-events-none absolute inset-0 transition ${picture ? 'hidden' : live ? '' : 'opacity-35 saturate-0'}`}>
         {/* a light window */}
         <div className="absolute top-[11%] left-[7%] h-[62%] w-[54%] overflow-hidden rounded-[5px] bg-white shadow-[0_12px_30px_-10px_rgb(0_0_0/0.6)]">
           <div className="flex h-[11%] items-center gap-[3px] border-b border-slate-200 bg-slate-50 pl-[3%]">
@@ -631,7 +654,7 @@ function Preview({ sessionId, name, connected, live, now }: { sessionId: number;
           <span className="absolute right-[2.2%] text-[9.5px] text-white/75 tabular-nums">{clock}</span>
         </div>
       </div>
-      <span className="absolute top-[4.5%] left-[2.2%] inline-flex max-w-[70%] items-center gap-1.5 rounded-full bg-black/45 py-[3px] pr-2.5 pl-2 font-mono text-[9.5px] font-semibold tracking-wider text-white uppercase backdrop-blur">
+      <span className="pointer-events-none absolute top-[4.5%] left-[2.2%] z-10 inline-flex max-w-[70%] items-center gap-1.5 rounded-full bg-black/45 py-[3px] pr-2.5 pl-2 font-mono text-[9.5px] font-semibold tracking-wider text-white uppercase backdrop-blur">
         <span className={`size-1.5 shrink-0 rounded-full ${live ? 'bg-[#22c55e]' : connected ? 'bg-[#f59e0b]' : 'bg-white/40'}`} />
         <span className="truncate">{live ? 'Live' : connected ? 'Waiting' : 'Offline'}{name ? ` · ${name}` : ''}</span>
       </span>

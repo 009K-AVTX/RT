@@ -27,8 +27,9 @@ let opened = 0
  * Opens the window of a session, or brings it to the front.
  * - `panel` shows that side panel (chat, files, terminal, info).
  * - `full` sizes a new window to the whole screen.
- * - `isOpen` says the window is already open: it is brought forward (and told which panel
- *   to show) without being loaded again, which would drop its connection for a moment.
+ * - `isOpen` is a hint that the window is already open. Either way a window that is already
+ *   showing this session is only brought forward (and told which panel to show), never
+ *   loaded again: loading it again would drop the remote connection for a few seconds.
  */
 export function openSessionWindow(id: number, opts: { panel?: SessionPanel; full?: boolean; isOpen?: boolean } = {}): Window | null {
   const name = `rt-session-${id}`
@@ -41,23 +42,19 @@ export function openSessionWindow(id: number, opts: { panel?: SessionPanel; full
   const top = opts.full ? 0 : Math.max(0, (screen.availHeight - h) / 2 - 48 + offset)
   const features = `popup=yes,width=${w},height=${h},left=${left},top=${top}`
 
-  if (opts.isOpen) {
-    if (opts.panel) {
-      const ch = channel()
-      ch.postMessage({ type: 'panel', id, panel: opts.panel } satisfies WindowMessage)
-      ch.close()
-    }
-    // An empty URL finds the window by its name without loading anything into it.
-    const existing = window.open('', name, features)
-    if (existing) {
-      // It had just been closed, so the browser made an empty window: load the session in it.
-      try { if (existing.location.href === 'about:blank') existing.location.replace(url) } catch { /* not ours to read */ }
-      existing.focus()
-    }
-    return existing
+  if (opts.panel) {
+    const ch = channel()
+    ch.postMessage({ type: 'panel', id, panel: opts.panel } satisfies WindowMessage)
+    ch.close()
   }
-  const win = window.open(url, name, features)
-  win?.focus()
+  // An empty URL finds the window by its name without loading anything into it. When there
+  // is none, the browser makes an empty one, and the session is loaded into that.
+  const win = window.open('', name, features)
+  if (!win) return null
+  let showing = false
+  try { showing = win.location.pathname === `/session/${id}` } catch { /* not ours to read */ }
+  if (!showing) win.location.replace(url)
+  win.focus()
   return win
 }
 

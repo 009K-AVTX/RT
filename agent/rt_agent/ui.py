@@ -3,9 +3,9 @@
 - A consent prompt before any attended session starts sharing.
 - A banner that stays on top for as long as a technician is connected, with
   Chat and End session buttons. It cannot be hidden from the technician's side.
-- On always-connected computers, a black cover the technician can put over the screen
-  while they work (Windows 10 2004 and later). It says remote support is in progress,
-  the banner stays above it, and the technician still sees the real screen.
+- A black cover the technician can put over the screen while they work (Windows 10 2004
+  and later). On a support session the person is asked first. It says remote support is
+  in progress, the banner stays above it, and the technician still sees the real screen.
 
 TkUI is used when tkinter is available (standard on Windows/macOS Python).
 ConsoleUI is the fallback for headless machines and testing.
@@ -34,6 +34,12 @@ class BaseUI:
     def get_clipboard(self) -> str: return ""
     def set_clipboard(self, text: str) -> None: ...
     def quit(self) -> None: ...
+
+    def can_hide_screen(self) -> bool:
+        return False
+
+    def ask_privacy(self, technician: str) -> bool:
+        return False
 
     def set_privacy(self, on: bool, monitors: list) -> str | None:
         """Shows or removes the black cover. Returns why it could not be shown, or None."""
@@ -200,6 +206,23 @@ class TkUI(BaseUI):
     COVER_TEXT = ("Remote support in progress\n\n"
                   "Your IT team has hidden this screen while they work on the computer.\n"
                   "Use End session in the banner at the top to stop them at any time.")
+
+    def can_hide_screen(self) -> bool:
+        return sys.platform == "win32"
+
+    def ask_privacy(self, technician: str) -> bool:
+        from tkinter import messagebox
+
+        def ask():
+            self.root.attributes("-topmost", True)
+            return messagebox.askyesno(
+                "Hide your screen?",
+                f"{technician} wants to hide your screen while they work on this computer.\n\n"
+                "Your screen turns black with a notice. They can still see and use the computer. "
+                "The red banner stays on top, and End session stops them at any time.\n\nAllow?",
+                parent=self.root, icon="warning")
+
+        return bool(self._call(ask))
 
     def set_privacy(self, on: bool, monitors: list) -> str | None:
         if not on:

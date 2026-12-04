@@ -476,11 +476,11 @@ export default function SessionWindow() {
             </>
           )}
         </Dropdown>
-        {session?.mode === 'unattended' && (
-          <ToolButton onClick={() => socket.send({ type: 'privacy', on: !privacy })} disabled={!live} active={privacy} icon={<IconEyeOff />}
-            label={privacy ? 'Screen hidden' : undefined}
-            title={privacy ? 'Show the screen to the person at the computer again' : 'Hide the screen from the person at the computer (Windows). They see a notice and can still end the session.'} />
-        )}
+        <ToolButton onClick={() => socket.send({ type: 'privacy', on: !privacy })} disabled={!live} active={privacy} icon={<IconEyeOff />}
+          label={privacy ? 'Screen hidden' : undefined}
+          title={privacy ? 'Show the screen to the person at the computer again'
+            : session?.mode === 'unattended' ? 'Hide the screen from the person at the computer (Windows). They see a notice and can still end the session.'
+            : 'Hide the screen from the person at the computer (Windows). They are asked first, and can still end the session.'} />
         <ToolButton onClick={screenshot} disabled={!frameSize || !!ended} icon={<IconCamera />} title="Save a screenshot" />
         <ToolButton onClick={fullscreen} disabled={!live} icon={<IconFullscreen />} title={isFullscreen ? 'Exit full screen' : 'Full screen'} active={isFullscreen} />
       </div>

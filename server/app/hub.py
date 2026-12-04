@@ -402,10 +402,7 @@ class Hub:
                 if agent is None or not agent.consent:
                     continue
                 if mtype == "privacy":
-                    if agent.mode != "unattended":
-                        self._queue_op(op, {"type": "privacy", "on": False,
-                                            "error": "Hiding the screen is only for always-connected computers."})
-                        continue
+                    # On a support session the connector asks the person at the computer first.
                     db = SessionLocal()
                     try:
                         audit(db, "privacy_on" if msg.get("on") else "privacy_off", user_id=op.user_id,
