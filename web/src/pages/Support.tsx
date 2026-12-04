@@ -13,7 +13,7 @@ import { Avatar, CopyButton, Dropdown, MenuItem, OsIcon, type Tone, useToast } f
 import { type SupportSession, api, apiImage, apiUrl, joinUrl, patch, post } from '../lib/api'
 import { ago, bytes, dateTime, osIcon } from '../lib/format'
 import { matches } from '../lib/search'
-import { computerName, isActive, isLive, useStore } from '../lib/store'
+import { computerName, isExpired, isLive, useStore } from '../lib/store'
 import { type SessionPanel, closeSessionWindow, openSessionWindow, openSessionWindows } from '../lib/windows'
 
 // The Support page: what a technician sees after signing in.
@@ -36,6 +36,12 @@ function statusOfRow(s: SupportSession): Status {
   }
   if (s.guest_connected && s.consent) return s.operators > 0 ? { tone: 'accent', label: 'In session' } : { tone: 'ok', label: 'Connected' }
   if (s.guest_connected) return { tone: 'warn', label: 'Asking to allow' }
+  // Not connected. Tell the cases apart so you know whether to act:
+  //  - Code expired  → the guest can't rejoin; share a new code.
+  //  - Offline       → a computer used this code before; same code reconnects when it's back on.
+  //  - Waiting       → nobody has joined yet.
+  if (isExpired(s)) return { tone: 'warn', label: 'Code expired' }
+  if (computerName(s)) return { tone: 'idle', label: 'Offline' }
   return { tone: 'idle', label: 'Waiting' }
 }
 
@@ -99,7 +105,9 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
   // Everything still open: support sessions that have not ended or expired, and every
   // always-connected computer. Ones a technician can join right now come first.
   const open = useMemo(() => sessions
-    .filter((s) => (s.mode === 'unattended' ? !s.ended_at : isActive(s)))
+    // Show everything that is not ended. An expired code stays visible only if a computer
+    // actually used it (so you see "Code expired" and can reshare); unused expired codes drop off.
+    .filter((s) => !s.ended_at && !(s.mode === 'attended' && isExpired(s) && !computerName(s)))
     .sort((a, b) => Number(isLive(b)) - Number(isLive(a)) || b.created_at.localeCompare(a.created_at)), [sessions])
   const rows = useMemo(() => open.filter((s) => matches(s, query)), [open, query])
 
@@ -495,13 +503,18 @@ function StartTab({ s, audit, latency, isOpen, nameRef }: {
   const now = useNow(1000, true)
   const st = statusOfRow(s)
 
+  const expired = isExpired(s)
   const headline = s.ended_at ? 'Session ended'
     : live ? 'Remote connected'
     : connected ? 'Waiting for the guest to click Allow'
-    : s.mode === 'unattended' ? 'Computer offline' : 'Waiting for the guest'
-  const headTone: Tone = s.ended_at ? 'idle' : live ? 'ok' : connected ? 'warn' : 'idle'
+    : s.mode === 'unattended' ? 'Computer offline'
+    : expired ? 'Code expired'
+    : computerName(s) ? 'Computer offline'
+    : 'Waiting for the guest'
+  const headTone: Tone = s.ended_at ? 'idle' : live ? 'ok' : connected ? 'warn' : expired ? 'warn' : 'idle'
 
-  const host: [Tone, string] = connected ? ['ok', 'Online'] : ['idle', s.mode === 'unattended' ? 'Offline' : 'Not joined yet']
+  const host: [Tone, string] = connected ? ['ok', 'Online']
+    : ['idle', s.mode === 'unattended' || computerName(s) ? 'Offline' : 'Not joined yet']
   const remote: [Tone, string] = live ? [st.tone, st.label] : connected ? ['warn', 'Asking to allow'] : ['idle', 'Not connected']
 
   let note: { tone: Tone; icon: React.ReactNode; text: string }
@@ -520,6 +533,12 @@ function StartTab({ s, audit, latency, isOpen, nameRef }: {
   } else if (connected) {
     note = { tone: 'warn', icon: <IconHourglass />, text: 'Waiting for the guest to click Allow.' }
     hint = 'Their computer is asking them to allow the connection. Join becomes available as soon as they do.'
+  } else if (expired) {
+    note = { tone: 'warn', icon: <IconHourglass />, text: 'This code has expired.' }
+    hint = 'The guest can no longer rejoin with it. Create a new support session to share a fresh code, or set this computer up as always-connected so it reconnects by itself and never needs a code.'
+  } else if (computerName(s)) {
+    note = { tone: 'idle', icon: <IconHourglass />, text: 'The computer is offline.' }
+    hint = `It reconnects with the same code when it is switched on and the connector runs again — the code is valid until ${dateTime(s.expires_at)}. After that you will need to share a new code.`
   } else {
     note = { tone: 'idle', icon: <IconHourglass />, text: 'Waiting for the guest to join.' }
     hint = 'Give them the code or the link. Join becomes available once they run the connector and click Allow.'

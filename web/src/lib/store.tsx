@@ -96,10 +96,14 @@ export function statusOf(s: SupportSession): { tone: Tone; label: string; pulse?
     return s.device_online ? { tone: 'ok', label: 'Online' } : { tone: 'idle', label: 'Offline' }
   }
   if (s.ended_at) return { tone: 'idle', label: 'Ended' }
-  if (isExpired(s)) return { tone: 'idle', label: 'Expired' }
+  // Code expired: the guest cannot rejoin with it — a new code has to be shared.
+  if (isExpired(s)) return { tone: 'warn', label: 'Code expired' }
   if (s.guest_connected && s.consent && s.operators > 0) return { tone: 'accent', label: 'In session', pulse: true }
   if (s.guest_connected && s.consent) return { tone: 'ok', label: 'Connected', pulse: true }
   if (s.guest_connected) return { tone: 'warn', label: 'Asking team member', pulse: true }
+  // Not connected but the code is still valid. If a computer used it before, it is simply
+  // off and will reconnect with the same code; otherwise nobody has joined yet.
+  if (computerName(s)) return { tone: 'idle', label: 'Offline' }
   return { tone: 'idle', label: 'Waiting' }
 }
 
