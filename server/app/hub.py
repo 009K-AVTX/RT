@@ -33,6 +33,15 @@ from .security import audit, hash_token, user_from_token
 
 log = logging.getLogger("rt.hub")
 
+
+def _auto_session_name(info: dict) -> str:
+    """A readable session name from the connecting computer: "user · HOSTNAME"."""
+    host = str(info.get("hostname", "")).strip()
+    user = str(info.get("user", "")).strip()
+    if user and host:
+        return f"{user} · {host}"
+    return host or user or ""
+
 # Operator -> agent message types the server will forward. Anything else is dropped.
 OPERATOR_TO_AGENT = {
     "mouse", "key", "type_text", "special_key",
@@ -181,6 +190,11 @@ class Hub:
             else:
                 sess.guest_ip = ip
                 sess.guest_info = info
+                # Name an unnamed support session after the computer, so the team can
+                # tell whose PC it is at a glance. A name the technician typed is kept.
+                auto = _auto_session_name(info)
+                if auto and sess.name in ("", sess.code or "", f"Session {sess.code}"):
+                    sess.name = auto[:120]
             db.commit()
             creator: User = sess.creator
             session_id, mode, device_id = sess.id, sess.mode, (device.id if device else None)

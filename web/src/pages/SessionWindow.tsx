@@ -185,7 +185,7 @@ export default function SessionWindow() {
 
   useEffect(() => {
     const name = session?.name ?? `Session ${id}`
-    document.title = `${info.hostname ? `${info.hostname} · ` : ''}${name}`
+    document.title = info.hostname && !name.includes(info.hostname) ? `${info.hostname} · ${name}` : name
   }, [session, info.hostname, id])
 
   // ---- tell the console this window is open ------------------------------------------

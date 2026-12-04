@@ -5,11 +5,11 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Remote Support Console</title>
-    <meta name="theme-color" content="#0a0d14" />
+    <meta name="theme-color" content="#f3f4f7" />
     <script>
       // Apply the saved theme before first paint so pages don't flash.
       try {
-        var t = localStorage.getItem('rt_theme') || 'dark'
+        var t = localStorage.getItem('rt_theme') || 'light'
         if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.classList.add('dark')
       } catch (e) {}
     </script>
