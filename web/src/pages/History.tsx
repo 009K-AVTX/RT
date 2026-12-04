@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
 import { IconHistory, IconSearch } from '../components/Icons'
-import { Drawer } from '../components/SessionBits'
+import { Drawer, SearchBox } from '../components/SessionBits'
 import { Avatar, Badge, Empty, OsIcon } from '../components/ui'
 import { dateTime } from '../lib/format'
+import { matches } from '../lib/search'
 import { computerName, statusOf, useStore } from '../lib/store'
 import { PageHeader } from './Console'
-import { SearchBox, matches } from './Sessions'
 
 function duration(from: string, to: string | null) {
   if (!to) return '—'

@@ -63,7 +63,11 @@ export default function SessionWindow() {
   const [frameSize, setFrameSize] = useState<{ width: number; height: number } | null>(null)
   const [info, setInfo] = useState<GuestInfo>({})
   const [stats, setStats] = useState<{ cpu_percent?: number; ram_used?: number; ram_total?: number } | null>(null)
-  const [panel, setPanel] = useState<Panel>(null)
+  // The console can open this window straight on a side panel: /session/12?panel=chat
+  const [panel, setPanel] = useState<Panel>(() => {
+    const p = new URLSearchParams(location.search).get('panel')
+    return p === 'chat' || p === 'files' || p === 'terminal' || p === 'info' ? p : null
+  })
   const [chat, setChat] = useState<ChatLine[]>([])
   const [unread, setUnread] = useState(0)
   const [toast, setToast] = useState<string | null>(null)
@@ -193,6 +197,11 @@ export default function SessionWindow() {
     ch.onmessage = (ev: MessageEvent<WindowMessage>) => {
       if (ev.data.type === 'ping') announce()
       if (ev.data.type === 'close' && ev.data.id === id) window.close()
+      if (ev.data.type === 'panel' && ev.data.id === id) {
+        setPanel(ev.data.panel)
+        if (ev.data.panel === 'chat') setUnread(0)
+        window.focus()
+      }
     }
     const bye = () => ch.postMessage({ type: 'closed', id } satisfies WindowMessage)
     window.addEventListener('beforeunload', bye)

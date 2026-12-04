@@ -1,0 +1,819 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import type { Dialog } from '../components/AppShell'
+import {
+  IconBubble, IconCheck, IconCrosshair, IconDownload, IconFile, IconFullscreen, IconHistory, IconHourglass, IconJoin,
+  IconLifebuoy, IconMaximize, IconMonitor, IconMore, IconNotes, IconPencil, IconPlus, IconSearch, IconServer,
+  IconTerminalBox, IconTrash, IconUsers,
+} from '../components/Icons'
+import { ACTION_LABELS, type AuditRow } from '../components/SessionBits'
+import { Avatar, CopyButton, Dropdown, MenuItem, OsIcon, type Tone, useToast } from '../components/ui'
+import { type SupportSession, api, apiUrl, joinUrl, patch, post } from '../lib/api'
+import { ago, bytes, dateTime, osIcon } from '../lib/format'
+import { matches } from '../lib/search'
+import { computerName, isActive, isLive, useStore } from '../lib/store'
+import { type SessionPanel, closeSessionWindow, openSessionWindow } from '../lib/windows'
+
+// The Support page: what a technician sees after signing in.
+//
+//   sidebar (Create, My Sessions) | session list | detail of the selected session
+//
+// Support sessions (a guest joins with a code) and always-connected computers share the
+// one list. The selected session and the open section are kept in the address
+// (?s=12&t=timeline), so a reload keeps them and a link without t opens on Start.
+
+// ------------------------------------------------------------------ status ------------
+
+type Status = { tone: Tone; label: string }
+
+function statusOfRow(s: SupportSession): Status {
+  if (s.ended_at) return { tone: 'idle', label: s.mode === 'unattended' ? 'Removed' : 'Ended' }
+  if (s.mode === 'unattended') {
+    if (!s.device_online) return { tone: 'idle', label: 'Offline' }
+    return s.operators > 0 ? { tone: 'accent', label: 'In session' } : { tone: 'ok', label: 'Connected' }
+  }
+  if (s.guest_connected && s.consent) return s.operators > 0 ? { tone: 'accent', label: 'In session' } : { tone: 'ok', label: 'Connected' }
+  if (s.guest_connected) return { tone: 'warn', label: 'Asking to allow' }
+  return { tone: 'idle', label: 'Waiting' }
+}
+
+const DOT: Record<Tone, string> = { ok: 'bg-ok', warn: 'bg-warn', danger: 'bg-danger', idle: 'bg-muted/50', accent: 'bg-accent' }
+const PILL: Record<Tone, string> = {
+  ok: 'border-ok/25 bg-ok-soft text-ok',
+  warn: 'border-warn/30 bg-warn-soft text-warn',
+  danger: 'border-danger/25 bg-danger-soft text-danger',
+  idle: 'border-line bg-surface-2 text-muted',
+  accent: 'border-accent/25 bg-accent-soft text-accent',
+}
+
+function Pill({ tone, children }: { tone: Tone; children: React.ReactNode }) {
+  return (
+    <span className={`inline-flex h-5 shrink-0 items-center gap-1.5 rounded-full border px-2 text-[10.5px] font-medium whitespace-nowrap ${PILL[tone]}`}>
+      <span className={`size-1.5 rounded-full ${DOT[tone]}`} />{children}
+    </span>
+  )
+}
+
+function Check({ checked, indeterminate, onChange, label }: { checked: boolean; indeterminate?: boolean; onChange: (v: boolean) => void; label: string }) {
+  const ref = useRef<HTMLInputElement>(null)
+  useEffect(() => { if (ref.current) ref.current.indeterminate = !!indeterminate && !checked }, [indeterminate, checked])
+  return (
+    <input ref={ref} type="checkbox" aria-label={label} checked={checked} onClick={(e) => e.stopPropagation()} onChange={(e) => onChange(e.target.checked)}
+      className="size-4 shrink-0 cursor-pointer rounded accent-[var(--accent)]" />
+  )
+}
+
+// ------------------------------------------------------------------ page --------------
+
+type TabKey = 'start' | 'computer' | 'timeline' | 'chat' | 'terminal' | 'files' | 'notes' | 'downloads' | 'details' | 'connection'
+
+const TABS: { key: TabKey; label: string; icon: typeof IconUsers }[] = [
+  { key: 'start', label: 'Start', icon: IconUsers },
+  { key: 'computer', label: 'Computer', icon: IconMonitor },
+  { key: 'timeline', label: 'Timeline', icon: IconHistory },
+  { key: 'chat', label: 'Chat', icon: IconBubble },
+  { key: 'terminal', label: 'Terminal', icon: IconTerminalBox },
+  { key: 'files', label: 'Files', icon: IconFile },
+  { key: 'notes', label: 'Notes', icon: IconPencil },
+  { key: 'downloads', label: 'Connector downloads', icon: IconDownload },
+  { key: 'details', label: 'Session details', icon: IconNotes },
+  { key: 'connection', label: 'Connection', icon: IconCrosshair },
+]
+
+export default function Support({ setDialog }: { setDialog: (d: Dialog) => void }) {
+  const { sessions, loaded, reload, openWindows } = useStore()
+  const nav = useNavigate()
+  const toast = useToast()
+  const [params, setParams] = useSearchParams()
+  const [query, setQuery] = useState('')
+  const [checked, setChecked] = useState<Set<number>>(new Set())
+  const searchRef = useRef<HTMLInputElement>(null)
+  const nameRef = useRef<HTMLInputElement>(null)
+
+  // Everything still open: support sessions that have not ended or expired, and every
+  // always-connected computer. Ones a technician can join right now come first.
+  const open = useMemo(() => sessions
+    .filter((s) => (s.mode === 'unattended' ? !s.ended_at : isActive(s)))
+    .sort((a, b) => Number(isLive(b)) - Number(isLive(a)) || b.created_at.localeCompare(a.created_at)), [sessions])
+  const rows = useMemo(() => open.filter((s) => matches(s, query)), [open, query])
+
+  const wanted = Number(params.get('s'))
+  const selected = open.find((s) => s.id === wanted) ?? rows[0] ?? null
+  const tabParam = params.get('t')
+  const tab: TabKey = TABS.some((t) => t.key === tabParam) ? (tabParam as TabKey) : 'start'
+  /** Changes the selected session and/or the open section in one step. */
+  const go = useCallback((to: { s?: number; t?: TabKey }) => {
+    setParams((p) => {
+      const n = new URLSearchParams(p)
+      if (to.s !== undefined) n.set('s', String(to.s))
+      if (to.t === 'start') n.delete('t')
+      else if (to.t) n.set('t', to.t)
+      return n
+    }, { replace: true })
+  }, [setParams])
+  const select = (id: number) => go({ s: id })
+  const setTab = (t: TabKey) => go({ t })
+
+  const checkedRows = rows.filter((s) => checked.has(s.id))
+  const targets = checkedRows.length ? checkedRows : selected ? [selected] : []
+  const joinable = targets.filter((s) => isLive(s) || openWindows.has(s.id))
+
+  // "/" jumps to the search box, like the hint inside it says.
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
+      e.preventDefault()
+      searchRef.current?.focus()
+    }
+    window.addEventListener('keydown', on)
+    return () => window.removeEventListener('keydown', on)
+  }, [])
+
+  function toggle(id: number, on: boolean) {
+    setChecked((c) => { const n = new Set(c); if (on) n.add(id); else n.delete(id); return n })
+  }
+
+  function join() {
+    for (const s of joinable) openSessionWindow(s.id, { isOpen: openWindows.has(s.id) })
+  }
+
+  function edit() {
+    const s = targets[0]
+    if (!s) return
+    go({ s: s.id, t: 'start' })
+    window.setTimeout(() => { nameRef.current?.focus(); nameRef.current?.select() }, 0)
+  }
+
+  async function remove() {
+    if (!targets.length) return
+    const sessionsToEnd = targets.filter((s) => s.mode === 'attended')
+    const computers = targets.filter((s) => s.mode === 'unattended')
+    let message: string
+    if (targets.length === 1) {
+      message = computers.length
+        ? `Delete ${targets[0].name}? The connector on that computer is turned off and it leaves your list.`
+        : `Delete “${targets[0].name}”? The guest is disconnected and the code stops working.`
+    } else {
+      const parts = []
+      if (sessionsToEnd.length) parts.push(`${sessionsToEnd.length} support session${sessionsToEnd.length === 1 ? '' : 's'} (guests are disconnected, codes stop working)`)
+      if (computers.length) parts.push(`${computers.length} always-connected computer${computers.length === 1 ? '' : 's'} (their connectors are turned off)`)
+      message = `Delete ${parts.join(' and ')}?`
+    }
+    if (!confirm(message)) return
+    let failed = 0
+    for (const s of targets) {
+      try {
+        if (s.mode === 'unattended') {
+          if (!s.device) throw new Error('no device')
+          await post(`/devices/${s.device.id}/remove`)
+        } else {
+          await post(`/sessions/${s.id}/end`)
+        }
+        closeSessionWindow(s.id)
+      } catch {
+        failed++
+      }
+    }
+    setChecked(new Set())
+    await reload()
+    const done = targets.length - failed
+    if (failed) toast(`${done} deleted, ${failed} could not be deleted`, 'danger')
+    else toast(done === 1 ? 'Deleted' : `${done} deleted`)
+  }
+
+  const allChecked = rows.length > 0 && checkedRows.length === rows.length
+  const single = targets.length === 1 ? targets[0] : null
+
+  return (
+    <div className="flex h-full">
+      {/* ---- sidebar ---- */}
+      <aside className="flex w-[242px] shrink-0 flex-col border-r border-line bg-surface px-4 py-5">
+        <h1 className="text-[18px] leading-tight font-semibold tracking-tight text-fg">Support</h1>
+        <p className="mt-1.5 text-[12px] leading-[1.5] text-muted">Provide on-demand support for any device on the internet.</p>
+        <div className="mt-[18px]">
+          <Dropdown align="left" width="w-[252px] whitespace-nowrap" trigger={(isOpen, toggleMenu) => (
+            <button className="btn-primary h-[34px] w-full rounded-md text-[12.5px] font-semibold" aria-expanded={isOpen} onClick={toggleMenu}><IconPlus />Create</button>
+          )}>
+            {(close) => (
+              <>
+                <MenuItem onClick={() => { close(); setDialog('session') }}><IconLifebuoy />Support session</MenuItem>
+                <MenuItem onClick={() => { close(); setDialog('computer') }}><IconServer />Always-connected computer</MenuItem>
+              </>
+            )}
+          </Dropdown>
+        </div>
+        <div className="eyebrow mt-6 mb-2 px-0.5">Sessions</div>
+        <div className="flex h-8 items-center gap-2.5 rounded-md bg-surface-2 px-2.5 text-[12.5px] font-medium text-fg">
+          <IconMonitor className="size-[15px] shrink-0 text-fg-2" />
+          <span className="flex-1">My Sessions</span>
+          <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-accent px-1 text-[10.5px] font-semibold text-accent-fg tabular-nums">{open.length}</span>
+        </div>
+      </aside>
+
+      {/* ---- session list ---- */}
+      <section className="flex w-[350px] shrink-0 flex-col border-r border-line bg-surface">
+        <div className="flex h-[52px] shrink-0 items-center gap-3 pr-2 pl-4">
+          <h2 className="text-[12.5px] font-semibold whitespace-nowrap text-fg">My Sessions</h2>
+          <div className="ml-auto flex items-center gap-3.5">
+            <ToolButton onClick={join} disabled={joinable.length === 0} title={joinable.length ? 'Open the session window' : 'Not connected yet'}><IconJoin />Join</ToolButton>
+            <ToolButton onClick={edit} disabled={!single} title="Rename"><IconPencil />Edit</ToolButton>
+            <ToolButton onClick={remove} disabled={targets.length === 0} title="End the session or remove the computer"><IconTrash />Delete</ToolButton>
+            <Dropdown width="w-60" trigger={(isOpen, toggleMenu) => (
+              <ToolButton onClick={toggleMenu} active={isOpen}><IconMore />More</ToolButton>
+            )}>
+              {(close) => (
+                <>
+                  <MenuItem disabled={!single?.code} onClick={async () => { close(); await navigator.clipboard.writeText(joinUrl(single!.code!)); toast('Link copied') }}>Copy invite link</MenuItem>
+                  <MenuItem disabled={!single?.code} onClick={async () => { close(); await navigator.clipboard.writeText(single!.code!); toast('Code copied') }}>Copy code</MenuItem>
+                  <MenuItem disabled={rows.length === 0} onClick={() => { close(); setChecked(allChecked ? new Set() : new Set(rows.map((s) => s.id))) }}>{allChecked ? 'Clear selection' : 'Select all'}</MenuItem>
+                  <MenuItem onClick={() => { close(); reload() }}>Refresh</MenuItem>
+                  <MenuItem onClick={() => { close(); nav('/history') }}>Session history</MenuItem>
+                </>
+              )}
+            </Dropdown>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2.5 pr-3.5 pb-3 pl-[15px]">
+          <Check label="Select all" checked={allChecked} indeterminate={checkedRows.length > 0}
+            onChange={(on) => setChecked(on ? new Set(rows.map((s) => s.id)) : new Set())} />
+          <div className="relative min-w-0 flex-1">
+            <IconSearch className="pointer-events-none absolute top-1/2 left-2.5 size-[14px] -translate-y-1/2 text-muted" />
+            <input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search My Sessions"
+              onKeyDown={(e) => { if (e.key === 'Escape') { setQuery(''); e.currentTarget.blur() } }}
+              className="h-8 w-full rounded-lg border border-line bg-surface pr-8 pl-8 text-[12.5px] text-fg transition outline-none placeholder:text-muted focus:border-accent focus:ring-4 focus:ring-(--ring)" />
+            <span className="kbd pointer-events-none absolute top-1/2 right-2 -translate-y-1/2">/</span>
+          </div>
+        </div>
+
+        <div className="min-h-0 flex-1 space-y-1 overflow-auto px-2 pb-3">
+          {!loaded ? (
+            [0, 1, 2].map((i) => <div key={i} className="skeleton h-[54px] rounded-lg" />)
+          ) : rows.length === 0 ? (
+            <div className="px-4 pt-10 text-center">
+              <div className="text-[13px] font-medium text-fg">{query ? 'No matching sessions' : 'No sessions yet'}</div>
+              <p className="mt-1 text-[12px] text-muted">{query ? 'Try a different name, code or computer.' : 'Click Create to start one.'}</p>
+            </div>
+          ) : rows.map((s) => (
+            <Row key={s.id} s={s} selected={selected?.id === s.id} checked={checked.has(s.id)}
+              onSelect={() => select(s.id)} onCheck={(on) => toggle(s.id, on)}
+              onJoin={() => { if (isLive(s) || openWindows.has(s.id)) openSessionWindow(s.id, { isOpen: openWindows.has(s.id) }) }} />
+          ))}
+        </div>
+      </section>
+
+      {/* ---- detail ---- */}
+      <section className="flex min-w-0 flex-1 bg-bg">
+        <nav className="flex w-[50px] shrink-0 flex-col items-center gap-0.5 border-r border-line bg-surface py-2" aria-label="Session sections">
+          {TABS.map((t) => (
+            <button key={t.key} title={t.label} aria-label={t.label} aria-pressed={tab === t.key} disabled={!selected} onClick={() => setTab(t.key)}
+              className={`grid size-[34px] place-items-center rounded-lg transition-colors disabled:opacity-40 ${tab === t.key && selected ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-surface-2 hover:text-fg'}`}>
+              <t.icon className="size-[17px]" strokeWidth={1.75} />
+            </button>
+          ))}
+        </nav>
+        <div className="min-w-0 flex-1 overflow-auto">
+          {selected
+            ? <Detail key={selected.id} s={selected} tab={tab} nameRef={nameRef} />
+            : loaded && (
+              <div className="flex h-full flex-col items-center justify-center px-6 text-center">
+                <div className="grid size-12 place-items-center rounded-2xl border border-line bg-surface text-muted"><IconLifebuoy className="size-5" /></div>
+                <div className="mt-4 text-[15px] font-semibold text-fg">No session selected</div>
+                <p className="mt-1 max-w-xs text-[13px] text-muted">Create a support session to get a code for your guest, or add a computer that stays connected.</p>
+                <button className="btn-primary mt-5" onClick={() => setDialog('session')}><IconPlus />Create</button>
+              </div>
+            )}
+        </div>
+      </section>
+    </div>
+  )
+}
+
+function ToolButton({ children, onClick, disabled, title, active }: { children: React.ReactNode; onClick: () => void; disabled?: boolean; title?: string; active?: boolean }) {
+  return (
+    <button onClick={onClick} disabled={disabled} title={title}
+      className={`flex items-center gap-[5px] rounded text-[11.5px] font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-4 focus-visible:ring-(--ring) disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-[13px] [&_svg]:shrink-0 ${active ? 'text-fg' : 'text-fg-2 hover:text-fg'}`}>
+      {children}
+    </button>
+  )
+}
+
+function Row({ s, selected, checked, onSelect, onCheck, onJoin }: {
+  s: SupportSession; selected: boolean; checked: boolean; onSelect: () => void; onCheck: (on: boolean) => void; onJoin: () => void
+}) {
+  const st = statusOfRow(s)
+  return (
+    <div role="button" tabIndex={0} aria-current={selected} onClick={onSelect} onDoubleClick={onJoin}
+      onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onSelect() }}
+      className={`flex h-[54px] cursor-pointer items-center gap-2.5 rounded-lg border pr-2.5 pl-[11px] outline-none transition-colors focus-visible:ring-4 focus-visible:ring-(--ring) ${selected ? 'border-accent/25 bg-accent-soft/70' : 'border-transparent hover:bg-surface-2'}`}>
+      <Check label={`Select ${s.name}`} checked={checked} onChange={onCheck} />
+      <span className="relative grid size-8 shrink-0 place-items-center rounded-lg border border-line bg-surface text-fg-2">
+        <IconMonitor className="size-[15px]" strokeWidth={1.75} />
+        <span className={`absolute -right-[3px] -bottom-[3px] size-2.5 rounded-full ring-2 ring-surface ${DOT[st.tone]}`} />
+      </span>
+      <span className="min-w-0 flex-1 leading-tight">
+        <span className="block truncate font-mono text-[12px] font-bold tracking-wide text-fg">{s.name}</span>
+        <span className="mt-1 block truncate text-[11px] text-muted">Host: {computerName(s) || '—'}</span>
+      </span>
+      <Pill tone={st.tone}>{st.label}</Pill>
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------ detail ------------
+
+function useAudit(s: SupportSession) {
+  const [rows, setRows] = useState<AuditRow[] | null>(null)
+  useEffect(() => {
+    let on = true
+    api<AuditRow[]>(`/sessions/${s.id}/audit`).then((r) => on && setRows(r)).catch(() => on && setRows([]))
+    return () => { on = false }
+  }, [s.id, s.guest_connected, s.operators, s.consent])
+  return rows
+}
+
+/** The current time, refreshed every `ms` while `on`. */
+function useNow(ms: number, on: boolean) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!on) return
+    const t = window.setInterval(() => setNow(Date.now()), ms)
+    return () => window.clearInterval(t)
+  }, [ms, on])
+  return now
+}
+
+/** Round trip from this browser to the server, in milliseconds, measured every few seconds. */
+function useServerLatency() {
+  const [ms, setMs] = useState<number | null>(null)
+  useEffect(() => {
+    let on = true
+    const measure = async () => {
+      const t = performance.now()
+      try {
+        const r = await fetch(apiUrl('/api/connector'), { cache: 'no-store' })
+        if (on) setMs(r.ok ? Math.round(performance.now() - t) : null)
+      } catch {
+        if (on) setMs(null)
+      }
+    }
+    measure()
+    const i = window.setInterval(() => !document.hidden && measure(), 5000)
+    return () => { on = false; window.clearInterval(i) }
+  }, [])
+  return ms
+}
+
+const quality = (ms: number) => (ms < 150 ? 'Good' : ms < 400 ? 'Fair' : 'Slow')
+
+function elapsed(fromIso: string, now: number) {
+  const total = Math.max(0, Math.floor((now - new Date(fromIso).getTime()) / 1000))
+  const d = Math.floor(total / 86400)
+  const h = Math.floor((total % 86400) / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const sec = total % 60
+  const two = (n: number) => String(n).padStart(2, '0')
+  if (d > 0) return `${d} d ${two(h)}:${two(m)}:${two(sec)}`
+  return h > 0 ? `${h}:${two(m)}:${two(sec)}` : `${two(m)}:${two(sec)}`
+}
+
+function Detail({ s, tab, nameRef }: { s: SupportSession; tab: TabKey; nameRef: React.RefObject<HTMLInputElement | null> }) {
+  const audit = useAudit(s)
+  const latency = useServerLatency()
+  const { openWindows } = useStore()
+  const isOpen = openWindows.has(s.id)
+  const title = TABS.find((t) => t.key === tab)?.label ?? ''
+
+  return (
+    <div className="mx-auto w-full max-w-[640px] px-9 py-6">
+      {tab === 'start' ? (
+        <StartTab s={s} audit={audit} latency={latency} isOpen={isOpen} nameRef={nameRef} />
+      ) : (
+        <>
+          <div className="mb-4">
+            <div className="text-[15px] font-semibold text-fg">{title}</div>
+            <div className="mt-0.5 truncate text-[12.5px] text-muted">{s.name}{computerName(s) ? ` · ${computerName(s)}` : ''}</div>
+          </div>
+          {tab === 'computer' && <ComputerTab s={s} />}
+          {tab === 'timeline' && <TimelineTab audit={audit} />}
+          {tab === 'chat' && <PanelTab s={s} isOpen={isOpen} panel="chat" icon={<IconBubble />} action="Open chat"
+            text="Send messages to the person at the computer. They read and answer them from the Remote Support banner on their screen." />}
+          {tab === 'terminal' && <PanelTab s={s} isOpen={isOpen} panel="terminal" icon={<IconTerminalBox />} action="Open terminal"
+            text="Run commands on the computer: PowerShell on Windows, the shell on macOS and Linux." />}
+          {tab === 'files' && <PanelTab s={s} isOpen={isOpen} panel="files" icon={<IconFile />} action="Open files"
+            text="Browse the computer's folders, download files from it and upload files to it." />}
+          {tab === 'notes' && <NotesTab s={s} />}
+          {tab === 'downloads' && <DownloadsTab s={s} />}
+          {tab === 'details' && <DetailsTab s={s} />}
+          {tab === 'connection' && <ConnectionTab s={s} audit={audit} latency={latency} isOpen={isOpen} />}
+        </>
+      )}
+    </div>
+  )
+}
+
+// ---- Start: name, live status, invite, Join ---------------------------------------------
+
+function connectedSince(s: SupportSession, audit: AuditRow[] | null) {
+  const connected = s.mode === 'unattended' ? s.device_online : s.guest_connected
+  if (!connected || !audit) return null
+  return audit.find((a) => a.action === 'agent_connected')?.at ?? null // newest first
+}
+
+function StartTab({ s, audit, latency, isOpen, nameRef }: {
+  s: SupportSession; audit: AuditRow[] | null; latency: number | null; isOpen: boolean; nameRef: React.RefObject<HTMLInputElement | null>
+}) {
+  const live = isLive(s)
+  const connected = s.mode === 'unattended' ? s.device_online : s.guest_connected
+  const since = connectedSince(s, audit)
+  const now = useNow(1000, true)
+  const st = statusOfRow(s)
+
+  const headline = s.ended_at ? 'Session ended'
+    : live ? 'Remote connected'
+    : connected ? 'Waiting for the guest to click Allow'
+    : s.mode === 'unattended' ? 'Computer offline' : 'Waiting for the guest'
+  const headTone: Tone = s.ended_at ? 'idle' : live ? 'ok' : connected ? 'warn' : 'idle'
+
+  const host: [Tone, string] = connected ? ['ok', 'Online'] : ['idle', s.mode === 'unattended' ? 'Offline' : 'Not joined yet']
+  const remote: [Tone, string] = live ? [st.tone, st.label] : connected ? ['warn', 'Asking to allow'] : ['idle', 'Not connected']
+
+  let note: { tone: Tone; icon: React.ReactNode; text: string }
+  let hint: string
+  if (s.mode === 'unattended') {
+    if (live) {
+      note = { tone: 'ok', icon: <IconCheck />, text: 'This computer is always connected.' }
+      hint = 'Click Join to start. It starts without asking, and the person at the computer sees an indicator and a notice.'
+    } else {
+      note = { tone: 'idle', icon: <IconHourglass />, text: 'This computer is offline.' }
+      hint = 'It connects again by itself when it is switched on and online. Join becomes available then.'
+    }
+  } else if (live) {
+    note = { tone: 'ok', icon: <IconCheck />, text: 'The guest allowed the connection.' }
+    hint = 'Click Join to start. The person at the computer sees an indicator and can end the session at any time.'
+  } else if (connected) {
+    note = { tone: 'warn', icon: <IconHourglass />, text: 'Waiting for the guest to click Allow.' }
+    hint = 'Their computer is asking them to allow the connection. Join becomes available as soon as they do.'
+  } else {
+    note = { tone: 'idle', icon: <IconHourglass />, text: 'Waiting for the guest to join.' }
+    hint = 'Give them the code or the link. Join becomes available once they run the connector and click Allow.'
+  }
+
+  return (
+    <>
+      <NameField s={s} inputRef={nameRef} />
+
+      <div className="card mt-4 p-3">
+        <div className="flex items-center gap-2 pb-2 pl-1.5">
+          <span className={`size-2 shrink-0 rounded-full ${DOT[headTone]}`} />
+          <span className="truncate text-[12.5px] font-semibold text-fg">{headline}</span>
+          {since && <span className="text-[12px] whitespace-nowrap text-muted tabular-nums">· Live for {elapsed(since, now)}</span>}
+          <button className="btn-secondary btn-sm ml-auto h-7" disabled={!live && !isOpen} title="Open the session window across the whole screen"
+            onClick={() => openSessionWindow(s.id, { full: true, isOpen })}>
+            <IconFullscreen />Full screen
+          </button>
+        </div>
+        <Preview name={computerName(s)} connected={connected} live={live} now={now} />
+        <dl className="mt-2.5 grid grid-cols-3 divide-x divide-line pb-0.5">
+          <Stat label="Host" tone={host[0]} value={host[1]} />
+          <Stat label="Remote" tone={remote[0]} value={remote[1]} />
+          <Stat label="Connection" value={connected && latency !== null ? `${quality(latency)} · ${latency} ms` : '—'}
+            title="Round trip from this browser to the server" />
+        </dl>
+      </div>
+
+      {s.mode === 'attended' && s.code && !s.ended_at && <InviteCard code={s.code} />}
+
+      <div className="mt-6 flex flex-col items-center">
+        <button className="btn-primary h-[38px] w-40 rounded-lg text-[13px] font-semibold" disabled={!live && !isOpen}
+          title={isOpen ? 'Bring the session window to the front' : live ? 'Opens in its own window' : 'Not connected yet'}
+          onClick={() => openSessionWindow(s.id, { isOpen })}>
+          {isOpen ? <IconMaximize /> : <IconJoin />}{isOpen ? 'Show window' : 'Join'}
+        </button>
+        <span className={`mt-4 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] font-medium [&_svg]:size-3 ${note.tone === 'ok' ? 'bg-ok-soft text-ok' : note.tone === 'warn' ? 'bg-warn-soft text-warn' : 'bg-surface-3 text-muted'}`}>
+          {note.icon}{note.text}
+        </span>
+        <p className="mt-3 max-w-[400px] text-center text-[12px] leading-relaxed text-muted">{hint}</p>
+      </div>
+    </>
+  )
+}
+
+function NameField({ s, inputRef }: { s: SupportSession; inputRef: React.RefObject<HTMLInputElement | null> }) {
+  const { reload } = useStore()
+  const toast = useToast()
+  const [name, setName] = useState(s.name)
+
+  async function save() {
+    const next = name.trim()
+    if (!next) { setName(s.name); return }
+    if (next === s.name) return
+    try {
+      await patch(`/sessions/${s.id}`, { name: next })
+      toast('Name saved')
+      reload()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not save the name', 'danger')
+      setName(s.name)
+    }
+  }
+
+  return (
+    <div className="flex items-center gap-4">
+      <label htmlFor="session-name" className="w-[46px] shrink-0 text-[12.5px] text-muted">Name</label>
+      <div className="relative min-w-0 flex-1">
+        <input id="session-name" ref={inputRef} value={name} maxLength={120} disabled={!!s.ended_at}
+          onChange={(e) => setName(e.target.value)} onBlur={save}
+          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { setName(s.name); e.currentTarget.blur() } }}
+          className="input h-9 pr-9 font-mono text-[12.5px] font-semibold tracking-wide" />
+        <button type="button" tabIndex={-1} aria-label="Edit name" onClick={() => { inputRef.current?.focus(); inputRef.current?.select() }}
+          className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted hover:text-fg"><IconPencil className="size-[14px]" /></button>
+      </div>
+    </div>
+  )
+}
+
+function Stat({ label, value, tone, title }: { label: string; value: string; tone?: Tone; title?: string }) {
+  return (
+    <div className="px-3 first:pl-1" title={title}>
+      <dt className="text-[11px] text-muted">{label}</dt>
+      <dd className="mt-1 flex items-center gap-1.5 text-[12.5px] font-semibold text-fg">
+        {tone && <span className={`size-1.5 shrink-0 rounded-full ${DOT[tone]}`} />}<span className="truncate">{value}</span>
+      </dd>
+    </div>
+  )
+}
+
+/**
+ * The picture in the status card. It is a drawing, not the remote screen: the server only
+ * receives a computer's screen while a technician has its session window open.
+ */
+function Preview({ name, connected, live, now }: { name: string; connected: boolean; live: boolean; now: number }) {
+  const clock = new Date(now).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  return (
+    <div className="relative aspect-[2/1] w-full overflow-hidden rounded-lg bg-gradient-to-br from-[#182746] to-[#0d1730] select-none" aria-hidden>
+      <div className={`absolute inset-0 transition ${live ? '' : 'opacity-35 saturate-0'}`}>
+        {/* a light window */}
+        <div className="absolute top-[11%] left-[7%] h-[62%] w-[54%] overflow-hidden rounded-[5px] bg-white shadow-[0_12px_30px_-10px_rgb(0_0_0/0.6)]">
+          <div className="flex h-[11%] items-center gap-[3px] border-b border-slate-200 bg-slate-50 pl-[3%]">
+            {[0, 1, 2].map((i) => <span key={i} className="size-[4px] rounded-full bg-slate-300" />)}
+          </div>
+          <div className="flex h-[89%]">
+            <div className="w-[30%] space-y-[9%] border-r border-slate-100 p-[5%]">
+              <div className="h-[5px] w-full rounded-full bg-slate-200" />
+              <div className="h-[5px] w-[78%] rounded-full bg-slate-200" />
+              <div className="h-[5px] w-[90%] rounded-full bg-slate-200" />
+            </div>
+            <div className="flex-1 space-y-[5%] p-[6%]">
+              <div className="h-[6px] w-[42%] rounded-full bg-slate-300" />
+              <div className="h-[5px] w-[86%] rounded-full bg-slate-200" />
+              <div className="h-[5px] w-[70%] rounded-full bg-slate-200" />
+              <div className="h-[5px] w-[82%] rounded-full bg-slate-200" />
+              <div className="!mt-[8%] h-[20%] w-[56%] rounded-[4px] bg-[#e3e9fb]" />
+            </div>
+          </div>
+        </div>
+        {/* a dark window in front of it */}
+        <div className="absolute top-[33%] right-[10%] h-[45%] w-[38%] rounded-[5px] bg-[#0b1220] p-[3.5%] shadow-[0_16px_34px_-8px_rgb(0_0_0/0.75)] ring-1 ring-white/5">
+          <div className="space-y-[9%]">
+            <div className="h-[5px] w-[58%] rounded-full bg-slate-500/70" />
+            <div className="h-[5px] w-[46%] rounded-full bg-slate-600/70" />
+            <div className="h-[5px] w-[56%] rounded-full bg-slate-600/70" />
+          </div>
+        </div>
+        {/* taskbar */}
+        <div className="absolute inset-x-0 bottom-0 flex h-[9.5%] items-center justify-center gap-[5px] bg-[#0a1124]">
+          {[0, 1, 2, 3].map((i) => <span key={i} className={`size-[11px] rounded-[3px] ${i === 0 ? 'bg-[#3b82f6]' : 'bg-white/30'}`} />)}
+          <span className="absolute right-[2.2%] text-[9.5px] text-white/75 tabular-nums">{clock}</span>
+        </div>
+      </div>
+      <span className="absolute top-[4.5%] left-[2.2%] inline-flex max-w-[70%] items-center gap-1.5 rounded-full bg-black/45 py-[3px] pr-2.5 pl-2 font-mono text-[9.5px] font-semibold tracking-wider text-white uppercase backdrop-blur">
+        <span className={`size-1.5 shrink-0 rounded-full ${live ? 'bg-[#22c55e]' : connected ? 'bg-[#f59e0b]' : 'bg-white/40'}`} />
+        <span className="truncate">{live ? 'Live' : connected ? 'Waiting' : 'Offline'}{name ? ` · ${name}` : ''}</span>
+      </span>
+    </div>
+  )
+}
+
+function InviteCard({ code }: { code: string }) {
+  const [mode, setMode] = useState<'code' | 'link'>('code')
+  const site = `${location.origin}/join`
+  const link = joinUrl(code)
+  return (
+    <div className="card mt-4 p-4">
+      <div className="flex items-center justify-between">
+        <div className="text-[13px] font-semibold text-fg">Invite via</div>
+        <div className="flex rounded-lg bg-surface-2 p-0.5">
+          {(['code', 'link'] as const).map((m) => (
+            <button key={m} onClick={() => setMode(m)} aria-pressed={mode === m}
+              className={`h-7 rounded-md px-3 text-[12px] font-medium transition ${mode === m ? 'bg-surface text-fg shadow-card' : 'text-muted hover:text-fg'}`}>
+              {m === 'code' ? 'Code' : 'Link'}
+            </button>
+          ))}
+        </div>
+      </div>
+      {mode === 'code' ? (
+        <>
+          <p className="mt-4 text-center text-[12.5px] text-fg-2">
+            Direct guest to <a href={site} target="_blank" rel="noreferrer" className="font-semibold text-accent hover:underline">{site}</a> and instruct to type in the code
+          </p>
+          <div className="mt-3.5 flex flex-wrap items-center justify-center gap-1.5">
+            {code.split('').map((ch, i) => (
+              <span key={i} className="grid h-10 w-9 place-items-center rounded-md border border-line bg-surface-2 font-mono text-[18px] font-bold text-fg">{ch}</span>
+            ))}
+            <CopyButton value={code} label="Copy" className="btn-secondary ml-2.5 h-9" />
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="mt-4 text-[12.5px] text-fg-2">Share this link with your guest:</p>
+          <div className="mt-2.5 flex items-center gap-2">
+            <input readOnly value={link} onFocus={(e) => e.currentTarget.select()} aria-label="Invite link" className="input h-9 min-w-0 flex-1 font-mono text-[12px]" />
+            <CopyButton value={link} label="Copy" className="btn-secondary h-9" />
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+// ---- the other sections ----------------------------------------------------------------
+
+function Facts({ rows }: { rows: [string, React.ReactNode][] }) {
+  return (
+    <dl className="card divide-y divide-line">
+      {rows.map(([k, v]) => (
+        <div key={k} className="grid grid-cols-[150px_1fr] gap-3 px-4 py-2.5 text-[13px]">
+          <dt className="text-muted">{k}</dt><dd className="min-w-0 break-words text-fg">{v}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+function ComputerTab({ s }: { s: SupportSession }) {
+  const g = s.guest_info
+  if (!computerName(s) && !g.os) {
+    return <p className="card p-4 text-[13px] text-muted">No computer has joined this session yet. Its details show here once it connects.</p>
+  }
+  const rows: [string, React.ReactNode][] = [
+    ['Computer', computerName(s) || '—'],
+    ['Signed-in user', g.user || '—'],
+    ['System', g.os ? <span className="inline-flex items-center gap-1.5"><OsIcon os={g.os} className="size-3.5" />{osIcon(g.os)}{g.os_version ? ` ${g.os_version}` : ''}{g.arch ? ` · ${g.arch}` : ''}</span> : '—'],
+    ['Processor', g.cpu ? `${g.cpu}${g.cpu_count ? ` · ${g.cpu_count} cores` : ''}` : '—'],
+    ['Memory', bytes(g.ram_total)],
+    ['Disks', g.disks?.length ? <span className="block space-y-0.5">{g.disks.map((d) => <span key={d.mount} className="block">{d.mount} · {bytes(d.used)} of {bytes(d.total)} used</span>)}</span> : '—'],
+    ['Public IP', s.guest_ip || '—'],
+    ['Local IPs', g.local_ips?.join(', ') || '—'],
+    ['Connector version', g.agent_version || s.device?.agent_version || '—'],
+  ]
+  if (s.device) rows.push(['Last seen', s.device_online ? 'Online now' : s.device.last_seen ? `${dateTime(s.device.last_seen)} (${ago(s.device.last_seen)})` : '—'])
+  return <Facts rows={rows} />
+}
+
+function TimelineTab({ audit }: { audit: AuditRow[] | null }) {
+  if (audit === null) return <div className="space-y-3">{[0, 1, 2].map((i) => <div key={i} className="skeleton h-9" />)}</div>
+  if (audit.length === 0) return <p className="card p-4 text-[13px] text-muted">No activity yet.</p>
+  return (
+    <ol className="card relative space-y-4 p-4 before:absolute before:top-6 before:bottom-6 before:left-[29px] before:w-px before:bg-line">
+      {audit.map((a, i) => (
+        <li key={i} className="relative flex gap-3">
+          {a.user ? <Avatar name={a.user} size={27} /> : <span className="relative z-10 grid size-[27px] shrink-0 place-items-center rounded-full border border-line bg-surface"><span className="size-2 rounded-full bg-muted/60" /></span>}
+          <div className="min-w-0 pt-0.5 text-[13px]">
+            <div className="text-fg-2">{a.user && <b className="font-medium text-fg">{a.user} </b>}{ACTION_LABELS[a.action] ?? a.action}</div>
+            <div className="truncate text-xs text-muted" title={dateTime(a.at)}>{ago(a.at)}{a.detail ? ` · ${a.detail}` : ''}{a.ip ? ` · ${a.ip}` : ''}</div>
+          </div>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+/** Chat, terminal and files live in the session window; these sections open it on that panel. */
+function PanelTab({ s, isOpen, panel, icon, action, text }: { s: SupportSession; isOpen: boolean; panel: SessionPanel; icon: React.ReactNode; action: string; text: string }) {
+  const live = isLive(s)
+  return (
+    <div className="card flex flex-col items-center px-6 py-10 text-center">
+      <div className="grid size-12 place-items-center rounded-2xl border border-line bg-surface-2 text-fg-2 [&_svg]:size-5">{icon}</div>
+      <p className="mt-4 max-w-sm text-[13px] leading-relaxed text-fg-2">{text}</p>
+      <button className="btn-primary mt-5" disabled={!live && !isOpen} onClick={() => openSessionWindow(s.id, { panel, isOpen })}>
+        <IconJoin />{action}
+      </button>
+      <p className="mt-3 max-w-sm text-[12px] leading-relaxed text-muted">
+        {live || isOpen
+          ? 'This opens the session window with that panel showing. The person at the computer sees that you are connected.'
+          : 'Available once the computer is connected.'}
+      </p>
+    </div>
+  )
+}
+
+function NotesTab({ s }: { s: SupportSession }) {
+  const { reload } = useStore()
+  const toast = useToast()
+  const [notes, setNotes] = useState(s.notes)
+  async function save() {
+    if (notes === s.notes) return
+    try {
+      await patch(`/sessions/${s.id}`, { notes })
+      toast('Notes saved')
+      reload()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not save the notes', 'danger')
+    }
+  }
+  return (
+    <div>
+      <textarea className="input h-auto min-h-[220px] py-2.5 leading-relaxed" value={notes} maxLength={5000} aria-label="Notes"
+        placeholder="What was done, ticket number…" onChange={(e) => setNotes(e.target.value)} onBlur={save} />
+      <p className="mt-2 text-[12px] text-muted">Saved when you click outside the box. Everyone on the team sees these notes.</p>
+    </div>
+  )
+}
+
+type Build = { os: 'windows' | 'mac' | 'linux'; filename: string; size: number; url: string }
+const OS_LABEL: Record<Build['os'], string> = { windows: 'Windows', mac: 'macOS', linux: 'Linux' }
+
+function DownloadsTab({ s }: { s: SupportSession }) {
+  const [builds, setBuilds] = useState<Build[] | null>(null)
+  useEffect(() => {
+    let on = true
+    fetch(apiUrl('/api/connector')).then((r) => r.json()).then((b) => on && setBuilds(b.builds ?? [])).catch(() => on && setBuilds([]))
+    return () => { on = false }
+  }, [])
+  return (
+    <div className="space-y-4">
+      <p className="text-[13px] leading-relaxed text-fg-2">
+        The connector is the small program the other computer runs. Guests normally get it from the join page{s.code && !s.ended_at ? ' with their code' : ''}; these are the same files.
+      </p>
+      {builds === null ? (
+        <div className="space-y-2">{[0, 1, 2].map((i) => <div key={i} className="skeleton h-12 rounded-lg" />)}</div>
+      ) : builds.length === 0 ? (
+        <p className="card p-4 text-[13px] text-muted">No connector files are on the server yet.</p>
+      ) : (
+        <ul className="card divide-y divide-line">
+          {builds.map((b) => (
+            <li key={b.filename} className="flex items-center gap-3 px-4 py-3">
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-surface-2 text-fg-2"><OsIcon os={b.os === 'mac' ? 'darwin' : b.os} className="size-4" /></span>
+              <span className="min-w-0 flex-1 leading-tight">
+                <span className="block text-[13px] font-medium text-fg">{OS_LABEL[b.os] ?? b.os}</span>
+                <span className="block truncate text-[11.5px] text-muted">{b.filename} · {bytes(b.size)}</span>
+              </span>
+              <a href={apiUrl(b.url)} className="btn-secondary btn-sm"><IconDownload />Download</a>
+            </li>
+          ))}
+        </ul>
+      )}
+      {s.code && !s.ended_at && (
+        <div className="flex items-center gap-2">
+          <input readOnly value={joinUrl(s.code)} onFocus={(e) => e.currentTarget.select()} aria-label="Join page link" className="input h-9 min-w-0 flex-1 font-mono text-[12px]" />
+          <CopyButton value={joinUrl(s.code)} label="Copy join link" className="btn-secondary h-9" />
+        </div>
+      )}
+    </div>
+  )
+}
+
+function DetailsTab({ s }: { s: SupportSession }) {
+  const st = statusOfRow(s)
+  const rows: [string, React.ReactNode][] = [
+    ['Name', s.name],
+    ['Type', s.mode === 'unattended' ? 'Always-connected computer' : 'Support session (guest joins with a code)'],
+    ['Status', <Pill key="st" tone={st.tone}>{st.label}</Pill>],
+  ]
+  if (s.code) rows.push(['Code', <span key="code" className="font-mono font-semibold tracking-wider">{s.code}</span>])
+  rows.push(['Created', `${dateTime(s.created_at)}${s.created_by ? ` by ${s.created_by}` : ''}`])
+  if (s.mode === 'attended' && s.expires_at && !s.guest_connected && !s.ended_at) rows.push(['Code expires', dateTime(s.expires_at)])
+  if (s.ended_at) rows.push(['Ended', dateTime(s.ended_at)])
+  rows.push(['Technicians connected', String(s.operators)])
+  rows.push(['Notes', s.notes ? <span key="notes" className="whitespace-pre-wrap">{s.notes}</span> : '—'])
+  return <Facts rows={rows} />
+}
+
+function ConnectionTab({ s, audit, latency, isOpen }: { s: SupportSession; audit: AuditRow[] | null; latency: number | null; isOpen: boolean }) {
+  const connected = s.mode === 'unattended' ? s.device_online : s.guest_connected
+  const since = connectedSince(s, audit)
+  const access = s.mode === 'unattended'
+    ? 'No prompt. This computer was set up to be always connected.'
+    : s.consent ? 'The guest clicked Allow.' : s.guest_connected ? 'Waiting for the guest to click Allow.' : 'The guest has not joined yet.'
+  const rows: [string, React.ReactNode][] = [
+    ['Server', latency === null ? 'Not answering' : `${quality(latency)} · ${latency} ms round trip from this browser`],
+    ['Computer', connected ? <span key="c" className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-ok" />Connected to the server</span> : 'Not connected'],
+    ['Connected since', since ? `${dateTime(since)} (${ago(since)})` : '—'],
+    ['Access', access],
+    ['Technicians connected', String(s.operators)],
+    ['Session window', isOpen ? 'Open in this browser' : 'Not open'],
+    ['Public IP', s.guest_ip || '—'],
+    ['Connector version', s.guest_info.agent_version || s.device?.agent_version || '—'],
+  ]
+  return (
+    <div className="space-y-3">
+      <Facts rows={rows} />
+      <p className="text-[12px] leading-relaxed text-muted">
+        The round trip is measured between this browser and the server every few seconds. The session window shows its own figure while you are joined.
+      </p>
+    </div>
+  )
+}

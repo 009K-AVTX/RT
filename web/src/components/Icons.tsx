@@ -154,3 +154,30 @@ export const IconMaximize = (p: P) => (
 export const IconEyeOff = (p: P) => (
   <svg {...base(p)}><path d="M9.9 4.24A9.6 9.6 0 0 1 12 4c6.4 0 10 8 10 8a17.6 17.6 0 0 1-3.17 4.19M6.6 6.6A17.4 17.4 0 0 0 2 12s3.6 8 10 8a9.7 9.7 0 0 0 5.4-1.6" /><path d="M14.12 14.12A3 3 0 1 1 9.88 9.88" /><path d="m2 2 20 20" /></svg>
 )
+export const IconBell = (p: P) => (
+  <svg {...base(p)}><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
+)
+export const IconLifebuoy = (p: P) => (
+  <svg {...base(p)}><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="3.5" /><path d="m5.6 5.6 3.9 3.9M14.5 14.5l3.9 3.9M18.4 5.6l-3.9 3.9M9.5 14.5l-3.9 3.9" /></svg>
+)
+export const IconPencil = (p: P) => (
+  <svg {...base(p)}><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z" /></svg>
+)
+export const IconJoin = (p: P) => (
+  <svg {...base(p)}><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3" /></svg>
+)
+export const IconNotes = (p: P) => (
+  <svg {...base(p)}><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" /></svg>
+)
+export const IconCrosshair = (p: P) => (
+  <svg {...base(p)}><circle cx="12" cy="12" r="6" /><path d="M12 2v4M12 18v4M2 12h4M18 12h4" /></svg>
+)
+export const IconTerminalBox = (p: P) => (
+  <svg {...base(p)}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="m7 10 3 2.5L7 15M13 15h4" /></svg>
+)
+export const IconBubble = (p: P) => (
+  <svg {...base(p)}><path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.5 8.6 8.6 0 0 1-3.9-.9L3 21l1.9-5.6A8.4 8.4 0 0 1 4 11.5 8.5 8.5 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z" /></svg>
+)
+export const IconHourglass = (p: P) => (
+  <svg {...base(p)}><path d="M6 2h12M6 22h12M7 2v4a5 5 0 0 0 2.5 4.3L12 12l2.5-1.7A5 5 0 0 0 17 6V2M7 22v-4a5 5 0 0 1 2.5-4.3L12 12l2.5 1.7A5 5 0 0 1 17 18v4" /></svg>
+)

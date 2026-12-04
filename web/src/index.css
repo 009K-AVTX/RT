@@ -8,26 +8,26 @@
 /* Light and dark themes share the same token names; components only use tokens.     */
 
 :root {
-  --bg: #f6f7fb;
+  --bg: #f3f4f7;
   --surface: #ffffff;
-  --surface-2: #f1f3f9;
-  --surface-3: #e8ebf3;
-  --border: #e3e6ef;
-  --border-strong: #cfd4e2;
-  --fg: #0c1222;
-  --fg-2: #3b4459;
-  --muted: #6b7489;
-  --accent: #5b5bf6;
-  --accent-hover: #4b4be6;
-  --accent-soft: #ecebff;
+  --surface-2: #f1f3f7;
+  --surface-3: #e7eaf0;
+  --border: #e4e7ec;
+  --border-strong: #cdd2dc;
+  --fg: #0f172a;
+  --fg-2: #374151;
+  --muted: #6b7280;
+  --accent: #2f5bd8;
+  --accent-hover: #264dbf;
+  --accent-soft: #e8eefc;
   --accent-fg: #ffffff;
-  --ok: #10b981;
-  --ok-soft: #e7f8f1;
+  --ok: #16a34a;
+  --ok-soft: #e9f7ee;
   --warn: #f59e0b;
   --warn-soft: #fdf4e3;
   --danger: #ef4444;
   --danger-soft: #fdecec;
-  --ring: rgb(91 91 246 / 0.35);
+  --ring: rgb(47 91 216 / 0.28);
   --shadow: 0 1px 2px rgb(16 24 40 / 0.05), 0 1px 3px rgb(16 24 40 / 0.06);
   --shadow-lg: 0 12px 32px -8px rgb(16 24 40 / 0.18), 0 4px 8px -4px rgb(16 24 40 / 0.08);
   color-scheme: light;
@@ -43,9 +43,9 @@
   --fg: #edf0f7;
   --fg-2: #c3c9d6;
   --muted: #8a93a6;
-  --accent: #7c7cff;
-  --accent-hover: #8f8fff;
-  --accent-soft: rgb(124 124 255 / 0.14);
+  --accent: #5b8cff;
+  --accent-hover: #76a0ff;
+  --accent-soft: rgb(91 140 255 / 0.16);
   --accent-fg: #ffffff;
   --ok: #34d399;
   --ok-soft: rgb(52 211 153 / 0.12);
@@ -53,7 +53,7 @@
   --warn-soft: rgb(251 191 36 / 0.12);
   --danger: #f87171;
   --danger-soft: rgb(248 113 113 / 0.12);
-  --ring: rgb(124 124 255 / 0.4);
+  --ring: rgb(91 140 255 / 0.4);
   --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-lg: 0 16px 40px -8px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.04);
   color-scheme: dark;

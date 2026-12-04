@@ -3,8 +3,17 @@ import { type SupportSession, api, joinUrl, patch, post } from '../lib/api'
 import { ago, bytes, dateTime, osIcon } from '../lib/format'
 import { computerName, isLive, statusOf, useStore } from '../lib/store'
 import { closeSessionWindow, openSessionWindow } from '../lib/windows'
-import { IconCopy, IconExternal, IconMaximize, IconMore, IconPower, IconTrash, IconX } from './Icons'
+import { IconCopy, IconExternal, IconMaximize, IconMore, IconPower, IconSearch, IconTrash, IconX } from './Icons'
 import { Avatar, Badge, CopyButton, CopyField, Dropdown, MenuItem, OsIcon, useToast } from './ui'
+
+export function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
+  return (
+    <div className="relative w-64">
+      <IconSearch className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
+      <input className="input pl-9" placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
+    </div>
+  )
+}
 
 export function ConnectButton({ s, size = '' }: { s: SupportSession; size?: string }) {
   const { openWindows } = useStore()
@@ -20,7 +29,7 @@ export function ConnectButton({ s, size = '' }: { s: SupportSession; size?: stri
   return (
     <button className={`${isOpen ? 'btn-secondary' : 'btn-primary'} ${size}`} disabled={!live && !isOpen}
       title={isOpen ? 'Bring the session window to the front' : live ? 'Opens in a new window' : 'Not connected yet'}
-      onClick={(e) => { e.stopPropagation(); openSessionWindow(s.id) }}>
+      onClick={(e) => { e.stopPropagation(); openSessionWindow(s.id, { isOpen }) }}>
       {isOpen ? <IconMaximize /> : <IconExternal />}{isOpen ? 'Show window' : 'Connect'}
     </button>
   )
@@ -69,7 +78,7 @@ export function SessionMenu({ s, onDetails }: { s: SupportSession; onDetails?: (
   )
 }
 
-type AuditRow = { at: string; action: string; user: string; detail: string; ip: string }
+export type AuditRow = { at: string; action: string; user: string; detail: string; ip: string }
 
 export const ACTION_LABELS: Record<string, string> = {
   session_created: 'created the session',

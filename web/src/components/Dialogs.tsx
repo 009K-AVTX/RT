@@ -112,7 +112,7 @@ export function AddComputerDialog({ onClose }: { onClose: () => void }) {
               <div className="mb-2">Open {os === 'windows' ? 'PowerShell' : 'Terminal'} in the download folder and run:</div>
               <CopyField value={cmd} hint="The token works once and expires in 7 days." />
             </Step>
-            <Step n={3}>The computer appears under <b className="text-fg">Computers</b> within a few seconds.</Step>
+            <Step n={3}>The computer appears in <b className="text-fg">My Sessions</b> within a few seconds, marked as always connected.</Step>
           </ol>
           <div className="flex items-start gap-3 rounded-xl bg-warn-soft p-4 text-[13px] text-fg-2">
             <IconShield className="mt-0.5 size-4 shrink-0 text-warn" />

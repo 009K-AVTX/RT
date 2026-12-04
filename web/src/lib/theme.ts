@@ -13,7 +13,7 @@ export function applyTheme(pref: ThemePref) {
 }
 
 export function getThemePref(): ThemePref {
-  return (localStorage.getItem(KEY) as ThemePref) || 'dark'
+  return (localStorage.getItem(KEY) as ThemePref) || 'light'
 }
 
 /** Theme preference shared by every window (console and session windows) via localStorage. */

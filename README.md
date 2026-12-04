@@ -145,9 +145,20 @@ packages installed in that Python).
 
 ## Using it
 
-- **Support sessions → New session**: gives a code and a link (`/join?code=…`). The customer
-  downloads the connector, enters the code and clicks *Allow*. Then click **Connect**, which opens a new window.
-- **Computers → Add computer**: gives an install command with a one-time token, run on that computer.
+After signing in you land on **Support**: *Create* and *My Sessions* on the left, the list of
+sessions in the middle, and the selected session on the right.
+
+- **Create → Support session**: gives a code and a link (`/join?code=…`). The guest downloads
+  the connector, enters the code and clicks *Allow*. Then click **Join**, which opens a new window.
+- **Create → Always-connected computer**: gives an install command with a one-time token, run on
+  that computer. It then shows in the same list and can be joined without a code.
+- **In the list**: *Join*, *Edit* (rename) and *Delete* (ends a session, or removes a computer)
+  act on the ticked rows, or on the selected one. Press `/` to search.
+- **Beside the selected session**: Start (status, invite by code or link, Join), Computer,
+  Timeline, Chat, Terminal, Files, Notes, Connector downloads, Session details and Connection.
+  Chat, Terminal and Files open the session window on that panel.
+- **Account button** (bottom left): session history, team, theme and sign out. The **bell**
+  shows recent activity and guests who are waiting.
 - **In a session window**: monitor switch, quality presets, fit/100%, special keys (Win, Alt+Tab,
   Win+R, lock), clipboard send/get/type, screenshot, full screen (with keyboard lock in Chrome/Edge),
   view-only mode, and side panels for chat, files (browse, download, upload, drag and drop),

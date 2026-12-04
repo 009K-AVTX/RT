@@ -7,10 +7,13 @@
 
 const CHANNEL = 'rt-session-windows'
 
+export type SessionPanel = 'chat' | 'files' | 'terminal' | 'info'
+
 export type WindowMessage =
   | { type: 'open'; id: number }
   | { type: 'closed'; id: number }
   | { type: 'close'; id: number }
+  | { type: 'panel'; id: number; panel: SessionPanel }
   | { type: 'ping' }
   | { type: 'changed' }
 
@@ -20,15 +23,40 @@ export function channel(): BroadcastChannel {
 
 let opened = 0
 
-export function openSessionWindow(id: number): Window | null {
-  const w = Math.min(1440, screen.availWidth - 40)
-  const h = Math.min(900, screen.availHeight - 60)
+/**
+ * Opens the window of a session, or brings it to the front.
+ * - `panel` shows that side panel (chat, files, terminal, info).
+ * - `full` sizes a new window to the whole screen.
+ * - `isOpen` says the window is already open: it is brought forward (and told which panel
+ *   to show) without being loaded again, which would drop its connection for a moment.
+ */
+export function openSessionWindow(id: number, opts: { panel?: SessionPanel; full?: boolean; isOpen?: boolean } = {}): Window | null {
+  const name = `rt-session-${id}`
+  const url = `/session/${id}${opts.panel ? `?panel=${opts.panel}` : ''}`
+  const w = opts.full ? screen.availWidth : Math.min(1440, screen.availWidth - 40)
+  const h = opts.full ? screen.availHeight : Math.min(900, screen.availHeight - 60)
   // Cascade new windows so they don't stack exactly on top of each other.
-  const offset = (opened++ % 6) * 32
-  const left = Math.max(0, (screen.availWidth - w) / 2 - 96 + offset)
-  const top = Math.max(0, (screen.availHeight - h) / 2 - 48 + offset)
+  const offset = opts.full || opts.isOpen ? 0 : (opened++ % 6) * 32
+  const left = opts.full ? 0 : Math.max(0, (screen.availWidth - w) / 2 - 96 + offset)
+  const top = opts.full ? 0 : Math.max(0, (screen.availHeight - h) / 2 - 48 + offset)
   const features = `popup=yes,width=${w},height=${h},left=${left},top=${top}`
-  const win = window.open(`/session/${id}`, `rt-session-${id}`, features)
+
+  if (opts.isOpen) {
+    if (opts.panel) {
+      const ch = channel()
+      ch.postMessage({ type: 'panel', id, panel: opts.panel } satisfies WindowMessage)
+      ch.close()
+    }
+    // An empty URL finds the window by its name without loading anything into it.
+    const existing = window.open('', name, features)
+    if (existing) {
+      // It had just been closed, so the browser made an empty window: load the session in it.
+      try { if (existing.location.href === 'about:blank') existing.location.replace(url) } catch { /* not ours to read */ }
+      existing.focus()
+    }
+    return existing
+  }
+  const win = window.open(url, name, features)
   win?.focus()
   return win
 }

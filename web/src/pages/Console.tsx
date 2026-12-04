@@ -1,12 +1,10 @@
 import { useState } from 'react'
-import { Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes } from 'react-router-dom'
 import AppShell, { type Dialog } from '../components/AppShell'
 import { ToastProvider } from '../components/ui'
 import { StoreProvider } from '../lib/store'
-import Computers from './Computers'
 import History from './History'
-import Overview from './Overview'
-import Sessions from './Sessions'
+import Support from './Support'
 import Team from './Team'
 
 export default function Console() {
@@ -16,11 +14,11 @@ export default function Console() {
       <StoreProvider>
         <AppShell dialog={dialog} setDialog={setDialog}>
           <Routes>
-            <Route index element={<Overview setDialog={setDialog} />} />
-            <Route path="sessions" element={<Sessions setDialog={setDialog} />} />
-            <Route path="computers" element={<Computers setDialog={setDialog} />} />
-            <Route path="history" element={<History />} />
-            <Route path="team" element={<Team />} />
+            <Route index element={<Support setDialog={setDialog} />} />
+            <Route path="history" element={<div className="h-full overflow-auto"><History /></div>} />
+            <Route path="team" element={<div className="h-full overflow-auto"><Team /></div>} />
+            {/* Old addresses (/sessions, /computers) land on the Support page. */}
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </AppShell>
       </StoreProvider>
