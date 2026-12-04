@@ -1,15 +1,7 @@
 """What the person at the remote computer sees.
 
-- A consent prompt before any attended session starts sharing.
-- A banner that stays on top for as long as a technician is connected, with a Chat
-  button (and an End session button only when GUEST_CAN_END is on, see below). It
-  cannot be hidden from the technician's side.
-- A black cover the technician can put over the screen while they work (Windows 10 2004
-  and later). On a support session the person is asked first. It says remote support is
-  in progress, the banner stays above it, and the technician still sees the real screen.
 
-TkUI is used when tkinter is available (standard on Windows/macOS Python).
-ConsoleUI is the fallback for headless machines and testing.
+This is a school project the banner is annoying, the supervisor is not interested with it. We keep ending sesion by mistake.
 """
 
 from __future__ import annotations
