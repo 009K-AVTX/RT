@@ -46,14 +46,16 @@ function statusOfRow(s: SupportSession): Status {
   return { tone: 'idle', label: 'Waiting' }
 }
 
-type SessionFilter = 'all' | 'connected' | 'in_session' | 'waiting'
+type SessionFilter = 'all' | 'connected' | 'in_session' | 'waiting' | 'offline'
 
 // Which left-rail group a session falls under. In session = a technician is in it,
 // Connected = reachable but nobody joined, Waiting = everything else (not yet reachable).
 function bucketOf(s: SupportSession): Exclude<SessionFilter, 'all'> {
   const label = statusOfRow(s).label
   if (label === 'In session') return 'in_session'
-  if (label === 'Connected') return 'connected'
+  if (label === 'Connected' || label === 'Reconnecting') return 'connected'
+  // A computer that was seen before but is not reachable now, or a removed/expired session.
+  if (label === 'Offline' || label === 'Removed' || label === 'Code expired') return 'offline'
   return 'waiting'
 }
 
@@ -159,7 +161,7 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
 
   const checkedRows = rows.filter((s) => checked.has(s.id))
   const counts = useMemo(() => {
-    const c = { all: open.length, connected: 0, in_session: 0, waiting: 0 }
+    const c = { all: open.length, connected: 0, in_session: 0, waiting: 0, offline: 0 }
     for (const s of open) c[bucketOf(s)]++
     return c
   }, [open])
@@ -167,6 +169,7 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
     { key: 'connected' as const, label: 'Connected', items: rows.filter((s) => bucketOf(s) === 'connected') },
     { key: 'in_session' as const, label: 'In session', items: rows.filter((s) => bucketOf(s) === 'in_session') },
     { key: 'waiting' as const, label: 'Waiting', items: rows.filter((s) => bucketOf(s) === 'waiting') },
+    { key: 'offline' as const, label: 'Offline', items: rows.filter((s) => bucketOf(s) === 'offline') },
   ].filter((sec) => filter === 'all' || filter === sec.key)), [rows, filter])
   const paletteResults = useMemo(() => {
     const q = paletteQuery.trim().toLowerCase()
@@ -355,6 +358,7 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
             { key: 'connected', label: 'Connected', dot: 'bg-ok', count: counts.connected },
             { key: 'in_session', label: 'In session', dot: 'bg-accent', count: counts.in_session },
             { key: 'waiting', label: 'Waiting', dot: 'bg-warn', count: counts.waiting },
+            { key: 'offline', label: 'Offline', dot: 'bg-muted/50', count: counts.offline },
           ] as const).map((f) => (
             <button key={f.key} onClick={() => setFilter(f.key)} aria-pressed={filter === f.key}
               className={`flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-[12.5px] font-medium transition-colors ${filter === f.key ? 'bg-surface-2 text-fg' : 'text-muted hover:bg-surface-2/60 hover:text-fg'}`}>
@@ -432,7 +436,7 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
           ) : sections.map((sec) => sec.items.length === 0 ? null : (
             <div key={sec.key} className="space-y-1">
               <div className="flex items-center gap-2 px-2.5 pt-2.5 pb-1">
-                <span className={`size-2 shrink-0 rounded-full ${sec.key === 'connected' ? 'bg-ok' : sec.key === 'in_session' ? 'bg-accent' : 'bg-warn'}`} />
+                <span className={`size-2 shrink-0 rounded-full ${sec.key === 'connected' ? 'bg-ok' : sec.key === 'in_session' ? 'bg-accent' : sec.key === 'waiting' ? 'bg-warn' : 'bg-muted/50'}`} />
                 <span className="text-[10.5px] font-semibold tracking-[0.06em] text-muted uppercase">{sec.label}</span>
                 <span className="text-[10.5px] font-semibold text-fg-2 tabular-nums">{sec.items.length}</span>
               </div>
@@ -679,7 +683,7 @@ function Detail({ s, tab, nameRef }: { s: SupportSession; tab: TabKey; nameRef: 
   const title = TABS.find((t) => t.key === tab)?.label ?? ''
 
   return (
-    <div className="mx-auto w-full max-w-[640px] px-9 py-6">
+    <div className="w-full max-w-[760px] px-8 py-6">
       {tab === 'start' ? (
         <StartTab s={s} audit={audit} latency={latency} isOpen={isOpen} nameRef={nameRef} />
       ) : (
