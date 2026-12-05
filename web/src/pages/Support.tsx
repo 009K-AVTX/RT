@@ -6,8 +6,9 @@ import LiveScreen, { type LiveController } from '../components/LiveScreen'
 import {
   IconBubble, IconCheck, IconCrosshair, IconDownload, IconFile, IconFullscreen, IconHistory, IconHourglass, IconJoin,
   IconEyeOff, IconKeyboard, IconLifebuoy, IconMaximize, IconMonitor, IconMore, IconNotes, IconPencil, IconPlus, IconPower, IconRefresh, IconSearch, IconServer,
-  IconTerminalBox, IconTrash, IconUsers,
+  IconMoon, IconSun, IconTerminalBox, IconTrash, IconUsers,
 } from '../components/Icons'
+import { useTheme } from '../lib/theme'
 import { ACTION_LABELS, type AuditRow } from '../components/SessionBits'
 import { Avatar, CopyButton, Dropdown, MenuItem, OsIcon, type Tone, useToast } from '../components/ui'
 import { type SupportSession, api, apiImage, apiUrl, joinUrl, patch, post, upload } from '../lib/api'
@@ -117,6 +118,7 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [paletteQuery, setPaletteQuery] = useState('')
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const [theme, setTheme] = useTheme()
   // Sessions picked for Join whose window the browser did not open (pop-ups blocked).
   const [notOpened, setNotOpened] = useState<number[]>([])
   const searchRef = useRef<HTMLInputElement>(null)
@@ -368,11 +370,26 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
             </button>
           ))}
         </div>
-        <button onClick={() => setShortcutsOpen(true)}
-          className="mt-auto flex h-8 items-center gap-2 rounded-md px-2.5 text-[12px] font-medium text-muted transition-colors hover:bg-surface-2 hover:text-fg">
-          <IconKeyboard className="size-[15px] shrink-0" />
-          <span>Shortcuts</span>
-        </button>
+        <div className="mt-auto flex items-center justify-between gap-2 pt-1">
+          <button onClick={() => setShortcutsOpen(true)}
+            className="flex h-8 items-center gap-2 rounded-md px-2.5 text-[12px] font-medium text-muted transition-colors hover:bg-surface-2 hover:text-fg">
+            <IconKeyboard className="size-[15px] shrink-0" />
+            <span>Shortcuts</span>
+          </button>
+          <div className="flex items-center gap-1.5">
+            <span className="text-[12px] font-medium text-muted">Theme</span>
+            <div className="flex items-center gap-0.5 rounded-md bg-surface-2 p-0.5">
+              <button type="button" aria-label="Light theme" aria-pressed={theme !== 'dark'} onClick={() => setTheme('light')}
+                className={`grid size-6 place-items-center rounded transition-colors ${theme !== 'dark' ? 'bg-surface text-fg shadow-card' : 'text-muted hover:text-fg'}`}>
+                <IconSun className="size-3.5" />
+              </button>
+              <button type="button" aria-label="Dark theme" aria-pressed={theme === 'dark'} onClick={() => setTheme('dark')}
+                className={`grid size-6 place-items-center rounded transition-colors ${theme === 'dark' ? 'bg-surface text-fg shadow-card' : 'text-muted hover:text-fg'}`}>
+                <IconMoon className="size-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
       </aside>
 
       {/* ---- session list ---- */}
