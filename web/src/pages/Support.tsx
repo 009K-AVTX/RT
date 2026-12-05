@@ -311,13 +311,32 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
         <h1 className="text-[18px] leading-tight font-semibold tracking-tight text-fg">Support</h1>
         <p className="mt-1.5 text-[12px] leading-[1.5] text-muted">Provide on-demand support for any device on the internet.</p>
         <div className="mt-[18px]">
-          <Dropdown align="left" width="w-[252px] whitespace-nowrap" trigger={(isOpen, toggleMenu) => (
+          <Dropdown align="left" width="w-[300px] whitespace-nowrap" trigger={(isOpen, toggleMenu) => (
             <button className="btn-primary h-[34px] w-full rounded-md text-[12.5px] font-semibold" aria-expanded={isOpen} onClick={toggleMenu}><IconPlus />Create</button>
           )}>
             {(close) => (
               <>
-                <MenuItem onClick={() => { close(); setDialog('session') }}><IconLifebuoy />Support session</MenuItem>
-                <MenuItem onClick={() => { close(); setDialog('computer') }}><IconServer />Always-connected computer</MenuItem>
+                {/* Always-connected is the one to pick for machines you support every day:
+                    no codes and it reconnects on its own. Highlight it as the recommended option. */}
+                <button onClick={() => { close(); setDialog('computer') }}
+                  className="flex w-full items-start gap-2.5 rounded-lg border border-accent/30 bg-accent-soft/50 px-2.5 py-2 text-left transition-colors hover:bg-accent-soft [&_svg]:mt-0.5 [&_svg]:size-4 [&_svg]:shrink-0">
+                  <IconServer className="text-accent" />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5 text-[13px] font-semibold text-fg">
+                      Always-connected computer
+                      <span className="rounded-full bg-accent px-1.5 py-[1px] text-[9.5px] font-semibold tracking-wide text-accent-fg uppercase">Recommended</span>
+                    </span>
+                    <span className="mt-0.5 block text-[11px] text-muted">No codes — reconnects on its own after reboots</span>
+                  </span>
+                </button>
+                <button onClick={() => { close(); setDialog('session') }}
+                  className="mt-0.5 flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-surface-2 [&_svg]:mt-0.5 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-fg-2">
+                  <IconLifebuoy />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[13px] text-fg-2">Support session</span>
+                    <span className="mt-0.5 block text-[11px] text-muted">One-off help — the guest enters a code</span>
+                  </span>
+                </button>
               </>
             )}
           </Dropdown>
