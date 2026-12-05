@@ -150,6 +150,7 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
   const select = (id: number) => go({ s: id })
   const setTab = (t: TabKey) => go({ t })
   const toggleChat = (id: number) => setChatFor((c) => (c === id ? null : id))
+  const chatSession = chatFor === null ? null : open.find((s) => s.id === chatFor) ?? null
 
   // Chat is a box in the corner, not a section: old links to ?t=chat open the box instead.
   useEffect(() => {
@@ -491,14 +492,7 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
         </nav>
         <div className="min-w-0 flex-1 overflow-auto">
           {selected
-            ? <>
-                <Detail key={selected.id} s={selected} tab={tab} nameRef={nameRef} />
-                {chatFor === selected.id && (
-                  <div className="mx-auto w-full max-w-[760px] px-8 pb-8">
-                    <ChatBox key={selected.id} s={selected} status={statusOfRow(selected)} onClose={() => setChatFor(null)} />
-                  </div>
-                )}
-              </>
+            ? <Detail key={selected.id} s={selected} tab={tab} nameRef={nameRef} />
             : loaded && (
               <div className="flex h-full flex-col items-center justify-center px-6 text-center">
                 <div className="grid size-12 place-items-center rounded-2xl border border-line bg-surface text-muted"><IconLifebuoy className="size-5" /></div>
@@ -509,6 +503,8 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
             )}
         </div>
       </section>
+
+      {chatSession && <ChatBox key={chatSession.id} s={chatSession} status={statusOfRow(chatSession)} onClose={() => setChatFor(null)} />}
 
       {paletteOpen && (
         <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 px-4 pt-[12vh]" onClick={() => setPaletteOpen(false)}>
