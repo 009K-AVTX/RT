@@ -308,7 +308,7 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
   const single = targets.length === 1 ? targets[0] : null
 
   return (
-    <div className="flex h-full">
+    <div className="mx-auto flex h-full w-full max-w-[1480px]">
       {/* ---- sidebar ---- */}
       <aside className="flex w-[242px] shrink-0 flex-col border-r border-line bg-surface px-4 py-5">
         <h1 className="text-[18px] leading-tight font-semibold tracking-tight text-fg">Support</h1>
