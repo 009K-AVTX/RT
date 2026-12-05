@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { type ChatMessage, type SupportSession, api, getUser, post } from '../lib/api'
 import { computerName, isLive, useStore } from '../lib/store'
 import { IconArrowRight, IconMonitor, IconX } from './Icons'
@@ -97,7 +98,7 @@ export default function ChatBox({ s, status, onClose }: { s: SupportSession; sta
   const host = computerName(s)
   const showDays = !!lines?.some((m) => dayLabel(m.at) !== 'Today')
 
-  return (
+  return createPortal(
     <div role="dialog" aria-label={`Chat with ${s.name}`}
       onKeyDown={(e) => { if (e.key === 'Escape') onClose() }}
       className="fixed right-5 bottom-5 z-40 flex h-[min(480px,calc(100vh-40px))] w-[340px] flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-(--shadow-lg)">
@@ -174,6 +175,7 @@ export default function ChatBox({ s, status, onClose }: { s: SupportSession; sta
           </button>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
