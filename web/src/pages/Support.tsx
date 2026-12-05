@@ -598,12 +598,15 @@ function Row({ s, selected, checked, showThumb, chatOpen, onSelect, onCheck, onJ
   // The selected session is live in the detail card already: no need to fetch its picture here too.
   const { url: thumb } = useThumb(s.id, live && showThumb)
   const old = live && oldConnector(s)
+  // A device records its own last_seen; a code session doesn't, so fall back to when the
+  // computer first connected (used_at) once one actually has.
+  const lastSeen = s.device?.last_seen ?? (computerName(s) ? s.used_at : null)
   const rowMeta: React.ReactNode = s.reconnecting
     ? <span className="text-warn">Dropped · retrying</span>
-    : live && s.connected_since ? `Up ${uptime(s.connected_since)}`
-    : !s.device_online && s.device?.last_seen ? `Last seen ${ago(s.device.last_seen)}`
-    : !live ? `Created ${ago(s.created_at)}`
-    : null
+    : live
+      ? (s.connected_since ? `Up ${uptime(s.connected_since)}` : null)
+      : lastSeen ? `Last seen ${ago(lastSeen)}`
+      : `Created ${ago(s.created_at)}`
   return (
     <div role="button" tabIndex={0} aria-current={selected} onClick={onSelect} onDoubleClick={onJoin}
       onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onSelect() }}
@@ -821,7 +824,7 @@ function StartTab({ s, audit, latency, isOpen, nameRef }: {
             {since && <span className="tabular-nums">Live for {elapsed(since, now)}</span>}
             {since && computerName(s) && ' · '}
             {computerName(s) && `Host ${computerName(s)}`}
-            {!live && s.device?.last_seen && <>{computerName(s) ? ' · ' : ''}Last seen {ago(s.device.last_seen)}</>}
+            {!live && (s.device?.last_seen ?? (computerName(s) ? s.used_at : null)) && <>{computerName(s) ? ' · ' : ''}Last seen {ago(s.device?.last_seen ?? s.used_at)}</>}
           </div>
         </div>
         {s.mode === 'attended' && !s.ended_at && (
@@ -1108,7 +1111,7 @@ function InviteCard({ s }: { s: SupportSession }) {
               <IconRefresh className="size-[13px]" />{rotating ? 'Creating…' : 'New code'}
             </button>
             <span aria-hidden>·</span>
-            <span>{s.used_at ? `Used ${ago(s.used_at)} ago` : 'Not used yet'}</span>
+            <span>{s.used_at ? `Used ${ago(s.used_at)}` : 'Not used yet'}</span>
           </div>
         </>
       ) : (
