@@ -100,7 +100,7 @@ export default function ChatBox({ s, status, onClose }: { s: SupportSession; sta
   return (
     <div role="dialog" aria-label={`Chat with ${s.name}`}
       onKeyDown={(e) => { if (e.key === 'Escape') onClose() }}
-      className="fixed right-5 bottom-5 z-40 flex h-[min(480px,calc(100vh-40px))] w-[340px] flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-(--shadow-lg)">
+      className="mt-5 flex h-[460px] w-full flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-(--shadow)">
       {/* ---- header ---- */}
       <div className="flex shrink-0 items-center gap-2.5 border-b border-line px-3.5 py-3">
         <span className="relative grid size-8 shrink-0 place-items-center rounded-lg bg-[#0d1730] text-white/70">
