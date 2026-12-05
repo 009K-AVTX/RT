@@ -139,7 +139,7 @@ export function AddComputerDialog({ onClose }: { onClose: () => void }) {
           </ol>
           <div className="flex items-start gap-3 rounded-xl bg-warn-soft p-4 text-[13px] text-fg-2">
             <IconShield className="mt-0.5 size-4 shrink-0 text-warn" />
-            <span>Unattended access connects without anyone clicking Allow. Only install it on computers you manage, with the owner's agreement. A banner always shows on screen while a technician is connected.</span>
+            <span>Unattended access connects without anyone clicking Allow. Only install it on computers you manage, with the owner's agreement.</span>
           </div>
           <div className="flex justify-end"><button className="btn-primary" onClick={onClose}><IconCheck />Done</button></div>
         </div>
