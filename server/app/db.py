@@ -28,3 +28,15 @@ def init_db() -> None:
     from . import models  # noqa: F401  (registers tables)
 
     Base.metadata.create_all(engine)
+    _migrate()
+
+
+def _migrate() -> None:
+    """Add columns that create_all does not add to tables that already exist. Idempotent."""
+    from sqlalchemy import inspect, text
+
+    insp = inspect(engine)
+    cols = {c["name"] for c in insp.get_columns("support_sessions")}
+    if "used_at" not in cols:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE support_sessions ADD COLUMN used_at TIMESTAMP"))

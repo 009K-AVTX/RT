@@ -30,6 +30,7 @@ type Status = { tone: Tone; label: string }
 
 function statusOfRow(s: SupportSession): Status {
   if (s.ended_at) return { tone: 'idle', label: s.mode === 'unattended' ? 'Removed' : 'Ended' }
+  if (s.reconnecting && isLive(s)) return { tone: 'warn', label: 'Reconnecting' }
   if (s.mode === 'unattended') {
     if (!s.device_online) return { tone: 'idle', label: 'Offline' }
     return s.operators > 0 ? { tone: 'accent', label: 'In session' } : { tone: 'ok', label: 'Connected' }
@@ -593,7 +594,7 @@ function Row({ s, selected, checked, showThumb, chatOpen, onSelect, onCheck, onJ
       </button>
       <span className="min-w-0 flex-1 leading-tight">
         <span className="block truncate font-mono text-[12px] font-bold tracking-wide text-fg">{s.name}</span>
-        <span className="mt-1 block truncate text-[11px] text-muted">Host: {computerName(s) || '—'}</span>
+        <span className="mt-1 block truncate text-[11px] text-muted">{s.reconnecting ? <span className="text-warn">Dropped · retrying</span> : <>Host: {computerName(s) || '—'}</>}</span>
       </span>
       <Pill tone={st.tone}>{st.label}</Pill>
       {live || s.chat_unread > 0 || chatOpen ? (
@@ -1071,10 +1072,12 @@ function InviteCard({ s }: { s: SupportSession }) {
             ))}
             <CopyButton value={code} label="Copy" className="btn-secondary ml-2.5 h-9" />
           </div>
-          <div className="mt-3 flex items-center justify-center text-[11.5px]">
+          <div className="mt-3 flex items-center justify-center gap-3 text-[11.5px] text-muted">
             <button onClick={rotate} disabled={rotating} className="inline-flex items-center gap-1 font-medium text-accent hover:underline disabled:opacity-50">
               <IconRefresh className="size-[13px]" />{rotating ? 'Creating…' : 'New code'}
             </button>
+            <span aria-hidden>·</span>
+            <span>{s.used_at ? `Used ${ago(s.used_at)} ago` : 'Not used yet'}</span>
           </div>
         </>
       ) : (

@@ -95,6 +95,7 @@ class AgentConn:
     info: dict[str, Any] = field(default_factory=dict)
     instance: str = ""  # random id of the connector run (attended reconnects)
     thumb: bytes | None = None  # latest preview picture (JPEG) for the console
+    dropped: bool = False  # connection lost, within the reconnect grace window
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
@@ -113,6 +114,11 @@ class Hub:
 
     def agent_connected(self, session_id: int) -> bool:
         return session_id in self.agents
+
+    def agent_reconnecting(self, session_id: int) -> bool:
+        """True while a dropped connection is still inside its grace window."""
+        a = self.agents.get(session_id)
+        return bool(a and a.dropped)
 
     def agent_consent(self, session_id: int) -> bool:
         a = self.agents.get(session_id)
@@ -258,6 +264,8 @@ class Hub:
                 auto = _auto_session_name(info)
                 if auto and sess.name in ("", sess.code or "", f"Session {sess.code}"):
                     sess.name = auto[:120]
+                if sess.used_at is None:
+                    sess.used_at = _now()
             db.commit()
             creator: User = sess.creator
             session_id, mode, device_id = sess.id, sess.mode, (device.id if device else None)
@@ -308,6 +316,9 @@ class Hub:
         grace window; only if this same dead connection is still the current one after the
         window do we tell the console it is offline. A reconnect inside the window replaces
         this object, so no offline is shown. Nothing here removes the session."""
+        agent.dropped = True
+        self._broadcast_ops(session_id, {"type": "agent_reconnecting"})
+
         async def grace() -> None:
             await asyncio.sleep(RECONNECT_GRACE_SECONDS)
             if self.agents.get(session_id) is agent:  # still this dead connection: now offline
