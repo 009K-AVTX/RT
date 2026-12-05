@@ -509,7 +509,7 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
         </nav>
         <div className="min-w-0 flex-1 overflow-auto">
           {selected
-            ? <Detail key={selected.id} s={selected} tab={tab} nameRef={nameRef} />
+            ? <Detail key={selected.id} s={selected} tab={tab} nameRef={nameRef} setDialog={setDialog} />
             : loaded && (
               <div className="flex h-full flex-col items-center justify-center px-6 text-center">
                 <div className="grid size-12 place-items-center rounded-2xl border border-line bg-surface text-muted"><IconLifebuoy className="size-5" /></div>
@@ -704,7 +704,7 @@ function elapsed(fromIso: string, now: number) {
   return h > 0 ? `${h}:${two(m)}:${two(sec)}` : `${two(m)}:${two(sec)}`
 }
 
-function Detail({ s, tab, nameRef }: { s: SupportSession; tab: TabKey; nameRef: React.RefObject<HTMLInputElement | null> }) {
+function Detail({ s, tab, nameRef, setDialog }: { s: SupportSession; tab: TabKey; nameRef: React.RefObject<HTMLInputElement | null>; setDialog: (d: Dialog) => void }) {
   const audit = useAudit(s)
   const latency = useServerLatency()
   const { openWindows } = useStore()
@@ -714,7 +714,7 @@ function Detail({ s, tab, nameRef }: { s: SupportSession; tab: TabKey; nameRef: 
   return (
     <div className="mx-auto w-full max-w-[760px] px-8 py-6">
       {tab === 'start' ? (
-        <StartTab s={s} audit={audit} latency={latency} isOpen={isOpen} nameRef={nameRef} />
+        <StartTab s={s} audit={audit} latency={latency} isOpen={isOpen} nameRef={nameRef} setDialog={setDialog} />
       ) : (
         <>
           <div className="mb-4">
@@ -745,8 +745,8 @@ function connectedSince(s: SupportSession, audit: AuditRow[] | null) {
   return audit.find((a) => a.action === 'agent_connected')?.at ?? null // newest first
 }
 
-function StartTab({ s, audit, latency, isOpen, nameRef }: {
-  s: SupportSession; audit: AuditRow[] | null; latency: number | null; isOpen: boolean; nameRef: React.RefObject<HTMLInputElement | null>
+function StartTab({ s, audit, latency, isOpen, nameRef, setDialog }: {
+  s: SupportSession; audit: AuditRow[] | null; latency: number | null; isOpen: boolean; nameRef: React.RefObject<HTMLInputElement | null>; setDialog: (d: Dialog) => void
 }) {
   const live = isLive(s)
   const connected = s.mode === 'unattended' ? s.device_online : s.guest_connected
@@ -892,6 +892,16 @@ function StartTab({ s, audit, latency, isOpen, nameRef }: {
       </div>
 
       {s.mode === 'attended' && s.code && !s.ended_at && <InviteCard s={s} />}
+      {s.mode === 'attended' && !s.ended_at && (
+        <button type="button" onClick={() => setDialog('computer')}
+          className="mt-3 flex w-full items-center gap-2.5 rounded-xl border border-dashed border-line px-4 py-3 text-left transition-colors hover:border-accent/40 hover:bg-surface-2">
+          <IconServer className="size-4 shrink-0 text-muted" />
+          <span className="min-w-0 flex-1 text-[12.5px] leading-snug text-fg-2">
+            <span className="font-medium text-fg">Keep this computer always connected</span> — get the one-line install command to paste in its terminal, no second remote needed.
+          </span>
+          <span className="shrink-0 text-[12px] font-medium text-accent">Install →</span>
+        </button>
+      )}
 
       <div className={`mt-4 flex items-start gap-2 rounded-lg px-3 py-2.5 text-[12px] leading-relaxed [&_svg]:mt-0.5 [&_svg]:size-3.5 [&_svg]:shrink-0 ${note.tone === 'ok' ? 'bg-ok-soft text-ok' : note.tone === 'warn' ? 'bg-warn-soft text-warn' : 'bg-surface-2 text-muted'}`}>
         {note.icon}
