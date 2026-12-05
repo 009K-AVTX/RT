@@ -309,9 +309,9 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
   const single = targets.length === 1 ? targets[0] : null
 
   return (
-    <div className="mx-auto flex h-full w-full max-w-[1480px]">
+    <div className="mx-auto flex h-full w-full max-w-[1480px] flex-col overflow-y-auto xl:flex-row xl:overflow-hidden">
       {/* ---- sidebar ---- */}
-      <aside className="flex w-[242px] shrink-0 flex-col border-r border-line bg-surface px-4 py-5">
+      <aside className="flex w-full xl:w-[242px] shrink-0 flex-col border-b xl:border-r xl:border-b-0 border-line bg-surface px-4 py-5">
         <h1 className="text-[18px] leading-tight font-semibold tracking-tight text-fg">Support</h1>
         <p className="mt-1.5 text-[12px] leading-[1.5] text-muted">Provide on-demand support for any device on the internet.</p>
         <div className="mt-[18px]">
@@ -376,7 +376,7 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
       </aside>
 
       {/* ---- session list ---- */}
-      <section className="flex w-[388px] shrink-0 flex-col border-r border-line bg-surface">
+      <section className="flex w-full xl:w-[388px] shrink-0 flex-col border-b xl:border-r xl:border-b-0 border-line bg-surface">
         <div className="flex h-[52px] shrink-0 items-center gap-3 pr-2 pl-4">
           <h2 className="text-[12.5px] font-semibold whitespace-nowrap text-fg">My Sessions</h2>
           <div className="ml-auto flex items-center gap-3.5">
@@ -420,7 +420,7 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
           </div>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-1 overflow-auto px-2 pb-3">
+        <div className="min-h-0 max-h-[45vh] overflow-auto xl:max-h-none xl:flex-1 space-y-1 px-2 pb-3">
           {!loaded ? (
             [0, 1, 2].map((i) => <div key={i} className="skeleton h-[54px] rounded-lg" />)
           ) : rows.length === 0 ? (
@@ -474,7 +474,7 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
       </section>
 
       {/* ---- detail ---- */}
-      <section className="flex min-w-0 flex-1 bg-bg">
+      <section className="flex min-w-0 w-full xl:flex-1 bg-bg">
         <nav className="flex w-[50px] shrink-0 flex-col items-center gap-0.5 border-r border-line bg-surface py-2" aria-label="Session sections">
           {TABS.map((t) => {
             const isChat = t.key === 'chat'

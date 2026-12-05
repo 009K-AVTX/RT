@@ -56,7 +56,7 @@ export default function AppShell({ children, dialog, setDialog }: { children: Re
 
   return (
     <div className="h-full overflow-x-auto">
-      <div className="flex h-full min-w-[1040px]">
+      <div className="flex h-full min-w-0">
         <aside className="flex w-[57px] shrink-0 flex-col items-center border-r border-line bg-surface py-3.5">
           <Logo />
           <nav className="mt-5 flex flex-col items-center gap-1">
