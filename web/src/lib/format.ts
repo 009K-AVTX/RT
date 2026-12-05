@@ -19,6 +19,18 @@ export function ago(iso?: string | null): string {
   return `${Math.floor(s / 86400)} d ago`
 }
 
+/** Compact connection uptime, e.g. "58m", "2h 14m", "3d 5h". Minute granularity. */
+export function uptime(iso?: string | null): string {
+  if (!iso) return ''
+  const s = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000))
+  const d = Math.floor(s / 86400)
+  const h = Math.floor((s % 86400) / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  if (d > 0) return `${d}d ${h}h`
+  if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m`
+  return `${m}m`
+}
+
 export function dateTime(iso?: string | null): string {
   if (!iso) return '—'
   return new Date(iso).toLocaleString()

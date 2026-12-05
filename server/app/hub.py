@@ -96,6 +96,7 @@ class AgentConn:
     instance: str = ""  # random id of the connector run (attended reconnects)
     thumb: bytes | None = None  # latest preview picture (JPEG) for the console
     dropped: bool = False  # connection lost, within the reconnect grace window
+    connected_at: datetime = field(default_factory=_now)  # when this connection came up
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
@@ -123,6 +124,11 @@ class Hub:
     def agent_consent(self, session_id: int) -> bool:
         a = self.agents.get(session_id)
         return bool(a and a.consent)
+
+    def agent_connected_since(self, session_id: int) -> datetime | None:
+        """When the current (live, not dropped) connection came up, for uptime display."""
+        a = self.agents.get(session_id)
+        return a.connected_at if a and not a.dropped else None
 
     def thumb(self, session_id: int) -> bytes | None:
         a = self.agents.get(session_id)

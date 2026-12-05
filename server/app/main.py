@@ -133,6 +133,7 @@ def session_out(s: SupportSession, chat: tuple[int, int] = (0, 0)) -> dict:
         "expires_at": _iso(s.expires_at),
         "used_at": _iso(s.used_at),
         "reconnecting": hub.agent_reconnecting(s.id),
+        "connected_since": _iso(hub.agent_connected_since(s.id)),
         "ended_at": _iso(s.ended_at),
         "created_by": s.creator.name if s.creator else "",
         "notes": s.notes,

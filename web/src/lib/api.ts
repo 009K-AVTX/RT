@@ -37,6 +37,7 @@ export type SupportSession = {
   guest_connected: boolean
   consent: boolean
   operators: number
+  connected_since: string | null
   device: null | { id: number; name: string; hostname: string; os: string; agent_version: string; last_seen: string | null }
   device_online: boolean
   /** Messages from the person at the computer that this technician has not read. */

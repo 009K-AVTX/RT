@@ -12,7 +12,7 @@ import { useTheme } from '../lib/theme'
 import { ACTION_LABELS, type AuditRow } from '../components/SessionBits'
 import { Avatar, CopyButton, Dropdown, MenuItem, OsIcon, type Tone, useToast } from '../components/ui'
 import { type SupportSession, api, apiImage, apiUrl, joinUrl, patch, post, upload } from '../lib/api'
-import { ago, bytes, dateTime, osIcon } from '../lib/format'
+import { ago, bytes, dateTime, osIcon, uptime } from '../lib/format'
 import { matches } from '../lib/search'
 import { computerName, isExpired, isLive, useStore } from '../lib/store'
 import { type SessionPanel, closeSessionWindow, openSessionWindow, openSessionWindows } from '../lib/windows'
@@ -598,6 +598,12 @@ function Row({ s, selected, checked, showThumb, chatOpen, onSelect, onCheck, onJ
   // The selected session is live in the detail card already: no need to fetch its picture here too.
   const { url: thumb } = useThumb(s.id, live && showThumb)
   const old = live && oldConnector(s)
+  const rowMeta: React.ReactNode = s.reconnecting
+    ? <span className="text-warn">Dropped · retrying</span>
+    : live && s.connected_since ? `Up ${uptime(s.connected_since)}`
+    : !s.device_online && s.device?.last_seen ? `Last seen ${ago(s.device.last_seen)}`
+    : !live ? `Created ${ago(s.created_at)}`
+    : null
   return (
     <div role="button" tabIndex={0} aria-current={selected} onClick={onSelect} onDoubleClick={onJoin}
       onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onSelect() }}
@@ -615,9 +621,12 @@ function Row({ s, selected, checked, showThumb, chatOpen, onSelect, onCheck, onJ
       </button>
       <span className="min-w-0 flex-1 leading-tight">
         <span className="block truncate font-mono text-[12px] font-bold tracking-wide text-fg">{s.name}</span>
-        <span className="mt-1 block truncate text-[11px] text-muted">{s.reconnecting ? <span className="text-warn">Dropped · retrying</span> : !s.device_online && s.device?.last_seen ? <>Last seen {ago(s.device.last_seen)} ago</> : <>Host: {computerName(s) || '—'}</>}</span>
+        <span className="mt-1 block truncate text-[11px] text-muted">Host: {computerName(s) || '—'}</span>
       </span>
-      <Pill tone={st.tone}>{st.label}</Pill>
+      <span className="flex shrink-0 flex-col items-end gap-1">
+        <Pill tone={st.tone}>{st.label}</Pill>
+        {rowMeta && <span className="text-[10.5px] whitespace-nowrap tabular-nums text-muted">{rowMeta}</span>}
+      </span>
       {live || s.chat_unread > 0 || chatOpen ? (
         <button type="button" onClick={(e) => { e.stopPropagation(); onChat() }} onDoubleClick={(e) => e.stopPropagation()}
           title={s.chat_unread ? `${s.chat_unread} unread message${s.chat_unread === 1 ? '' : 's'}` : 'Chat'}
@@ -812,7 +821,7 @@ function StartTab({ s, audit, latency, isOpen, nameRef }: {
             {since && <span className="tabular-nums">Live for {elapsed(since, now)}</span>}
             {since && computerName(s) && ' · '}
             {computerName(s) && `Host ${computerName(s)}`}
-            {!live && s.device?.last_seen && <>{computerName(s) ? ' · ' : ''}Last seen {ago(s.device.last_seen)} ago</>}
+            {!live && s.device?.last_seen && <>{computerName(s) ? ' · ' : ''}Last seen {ago(s.device.last_seen)}</>}
           </div>
         </div>
         {s.mode === 'attended' && !s.ended_at && (
