@@ -135,20 +135,34 @@ def install_autostart() -> str:
     cmd = _launch_command()
     if sys.platform == "win32":
         import tempfile
+        # schtasks /TR needs the program path in its own quotes once there are arguments,
+        # or it mis-parses the command and fails with exit status 1.
+        tr = f'"{cmd[0]}"'
+        if len(cmd) > 1:
+            tr += " " + subprocess.list2cmdline(cmd[1:])
         fd, xml_path = tempfile.mkstemp(suffix=".xml")
         try:
             with os.fdopen(fd, "w", encoding="utf-16") as f:
                 f.write(_windows_task_xml(cmd))
             subprocess.run(["schtasks", "/Create", "/F", "/TN", "RT Agent", "/XML", xml_path],
-                           check=True, capture_output=True)
+                           check=True, capture_output=True, text=True)
             return ("Scheduled task 'RT Agent' starts at sign-in and restarts itself if it stops. "
                     "It is listed in Task Scheduler and removed with 'rt-agent --uninstall'.")
         except (OSError, subprocess.CalledProcessError):
-            # If the richer definition is refused, fall back to a plain login task.
-            subprocess.run(["schtasks", "/Create", "/F", "/SC", "ONLOGON", "/RL", "LIMITED",
-                            "/TN", "RT Agent", "/TR", subprocess.list2cmdline(cmd)],
-                           check=True, capture_output=True)
-            return "Scheduled task 'RT Agent' runs at every login."
+            # If the richer definition is refused, fall back to a plain login task. A failure
+            # here is not fatal: the agent is already running, so report it instead of crashing.
+            try:
+                subprocess.run(["schtasks", "/Create", "/F", "/SC", "ONLOGON", "/RL", "LIMITED",
+                                "/TN", "RT Agent", "/TR", tr],
+                               check=True, capture_output=True, text=True)
+                return "Scheduled task 'RT Agent' runs at every login."
+            except (OSError, subprocess.CalledProcessError) as exc:
+                err = (getattr(exc, "stderr", "") or getattr(exc, "stdout", "") or "").strip()
+                detail = err.splitlines()[-1].strip() if err else ""
+                return ("Could not register auto-start"
+                        + (f" ({detail})" if detail else "")
+                        + ". The agent is running now; set it to start automatically later with "
+                          "'rt-agent --install', or add 'RT Agent' in Task Scheduler by hand.")
         finally:
             with contextlib.suppress(OSError):
                 os.unlink(xml_path)
