@@ -16,6 +16,10 @@ export type LiveController = {
   resolution: string
   recording: boolean
   recSeconds: number
+  fit: boolean
+  zoom: number
+  setFit: (v: boolean) => void
+  cycleZoom: () => void
   setViewOnly: (v: boolean) => void
   toggleBlank: () => void
   setMonitor: (i: number) => void
@@ -44,6 +48,13 @@ export default function LiveScreen({ sessionId, onState, onController }: {
   const [viewOnly, setViewOnly] = useState(false)
   const [recording, setRecording] = useState(false)
   const [recSeconds, setRecSeconds] = useState(0)
+  const [fit, setFit] = useState(true)
+  const [zoom, setZoom] = useState(100)
+  const cycleZoom = () => {
+    if (fit) { setFit(false); setZoom(100) }
+    else if (zoom >= 200) setFit(true)
+    else setZoom(zoom + 50)
+  }
   const recRef = useRef<{ rec: MediaRecorder; timer: number; chunks: Blob[] } | null>(null)
   const stateRef = useRef(onState)
   stateRef.current = onState
@@ -137,11 +148,11 @@ export default function LiveScreen({ sessionId, onState, onController }: {
   // Publish state + actions to the parent whenever anything meaningful changes.
   useEffect(() => {
     onController?.({
-      hasFrame, canControl, viewOnly, privacy, monitors, monitorIndex, resolution, recording, recSeconds,
-      setViewOnly, toggleBlank, setMonitor, sendSpecial, screenshot, toggleRecording,
+      hasFrame, canControl, viewOnly, privacy, monitors, monitorIndex, resolution, recording, recSeconds, fit, zoom,
+      setFit, cycleZoom, setViewOnly, toggleBlank, setMonitor, sendSpecial, screenshot, toggleRecording,
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasFrame, canControl, viewOnly, privacy, monitors, monitorIndex, resolution, recording, recSeconds])
+  }, [hasFrame, canControl, viewOnly, privacy, monitors, monitorIndex, resolution, recording, recSeconds, fit, zoom])
 
   // The picture is letterboxed inside the canvas box (object-fit: contain): map a pointer
   // position to 0..1 of the remote screen.
@@ -209,10 +220,14 @@ export default function LiveScreen({ sessionId, onState, onController }: {
 
   return (
     <>
-      <canvas ref={canvasRef} tabIndex={0} aria-label="Live screen of the computer. Click to control it."
-        className={`absolute inset-0 size-full bg-black object-contain outline-none ${hasFrame ? '' : 'invisible'} ${control ? 'cursor-default' : 'cursor-not-allowed'}`}
-        onMouseMove={onMouseMove} onMouseDown={(e) => onMouseButton(e, 'down')} onMouseUp={(e) => onMouseButton(e, 'up')}
-        onContextMenu={(e) => e.preventDefault()} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); releaseKeys() }} />
+      <div className="absolute inset-0 overflow-auto bg-black">
+        <div className="relative" style={fit ? { width: '100%', height: '100%' } : { width: `${zoom}%`, height: `${zoom}%`, minWidth: '100%', minHeight: '100%' }}>
+          <canvas ref={canvasRef} tabIndex={0} aria-label="Live screen of the computer. Click to control it."
+            className={`absolute inset-0 size-full object-contain outline-none ${hasFrame ? '' : 'invisible'} ${control ? 'cursor-default' : 'cursor-not-allowed'}`}
+            onMouseMove={onMouseMove} onMouseDown={(e) => onMouseButton(e, 'down')} onMouseUp={(e) => onMouseButton(e, 'up')}
+            onContextMenu={(e) => e.preventDefault()} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); releaseKeys() }} />
+        </div>
+      </div>
       {hasFrame && (
         <>
           {recording && (

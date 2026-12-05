@@ -839,9 +839,11 @@ function StartTab({ s, audit, latency, isOpen, nameRef }: {
                   className={`grid h-7 w-10 place-items-center rounded-md border text-[11px] font-semibold tabular-nums ${i === ctrl.monitorIndex ? 'border-accent bg-accent-soft text-accent' : 'border-line bg-surface-2 text-fg-2 hover:border-accent/40'}`}>{i + 1}</button>
               ))}
             </div>
-            <span className="ml-auto text-[11px] text-muted tabular-nums">
-              Display {ctrl.monitorIndex + 1} of {ctrl.monitors.length}{ctrl.resolution ? ` · ${ctrl.resolution}` : ''} · Fit · 100%
-            </span>
+            <div className="ml-auto flex items-center gap-2 text-[11px] text-muted tabular-nums">
+              <span>Display {ctrl.monitorIndex + 1} of {ctrl.monitors.length}{ctrl.resolution ? ` · ${ctrl.resolution}` : ''}</span>
+              <button onClick={() => ctrl.setFit(true)} title="Fit the screen to the view" className={`h-6 rounded px-1.5 font-medium transition-colors ${ctrl.fit ? 'bg-surface-3 text-fg' : 'hover:text-fg'}`}>Fit</button>
+              <button onClick={ctrl.cycleZoom} title="Zoom in" className={`h-6 rounded px-1.5 font-medium transition-colors ${!ctrl.fit ? 'bg-surface-3 text-fg' : 'hover:text-fg'}`}>{ctrl.fit ? '100%' : `${ctrl.zoom}%`}</button>
+            </div>
           </div>
         )}
         <dl className="mt-2.5 grid grid-cols-4 divide-x divide-line pb-0.5">
