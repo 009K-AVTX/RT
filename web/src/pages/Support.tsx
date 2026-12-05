@@ -2,10 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import type { Dialog } from '../components/AppShell'
 import ChatBox from '../components/ChatBox'
-import LiveScreen from '../components/LiveScreen'
+import LiveScreen, { type LiveController } from '../components/LiveScreen'
 import {
   IconBubble, IconCheck, IconCrosshair, IconDownload, IconFile, IconFullscreen, IconHistory, IconHourglass, IconJoin,
-  IconKeyboard, IconLifebuoy, IconMaximize, IconMonitor, IconMore, IconNotes, IconPencil, IconPlus, IconRefresh, IconSearch, IconServer,
+  IconEyeOff, IconKeyboard, IconLifebuoy, IconMaximize, IconMonitor, IconMore, IconNotes, IconPencil, IconPlus, IconPower, IconRefresh, IconSearch, IconServer,
   IconTerminalBox, IconTrash, IconUsers,
 } from '../components/Icons'
 import { ACTION_LABELS, type AuditRow } from '../components/SessionBits'
@@ -761,25 +761,93 @@ function StartTab({ s, audit, latency, isOpen, nameRef }: {
     hint = 'Give them the code or the link. Join becomes available once they run the connector and click Allow.'
   }
 
+  const { reload } = useStore()
+  const toast = useToast()
+  const [ctrl, setCtrl] = useState<LiveController | null>(null)
+  const g = s.guest_info
+  const system = g.os ? `${osIcon(g.os)}${g.os_version ? ` ${g.os_version}` : ''}` : '—'
+  const recLabel = ctrl?.recording ? `Stop · ${Math.floor(ctrl.recSeconds / 60)}:${String(ctrl.recSeconds % 60).padStart(2, '0')}` : 'Record'
+
+  async function end() {
+    if (!confirm(`End “${s.name}”? The guest is disconnected and the code stops working.`)) return
+    try { await post(`/sessions/${s.id}/end`); toast('Session ended'); reload() }
+    catch (e) { toast(e instanceof Error ? e.message : 'Could not end the session', 'danger') }
+  }
+
   return (
     <>
-      <NameField s={s} inputRef={nameRef} />
+      {/* header */}
+      <div className="flex items-center gap-3">
+        <div className="grid size-10 shrink-0 place-items-center rounded-lg bg-surface-2 text-fg-2"><IconMonitor className="size-5" /></div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <NameField s={s} inputRef={nameRef} />
+            <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${headTone === 'ok' ? 'bg-ok-soft text-ok' : headTone === 'warn' ? 'bg-warn-soft text-warn' : 'bg-surface-3 text-muted'}`}>
+              <span className={`size-1.5 rounded-full ${DOT[headTone]}`} />{live ? 'Connected' : headline}
+            </span>
+          </div>
+          <div className="truncate text-[12px] text-muted">
+            {since && <span className="tabular-nums">Live for {elapsed(since, now)}</span>}
+            {since && computerName(s) && ' · '}
+            {computerName(s) && `Host ${computerName(s)}`}
+          </div>
+        </div>
+        {s.mode === 'attended' && !s.ended_at && (
+          <button onClick={end} className="btn-secondary h-9 border-danger/30 text-danger hover:bg-danger/10"><IconPower className="size-4" />End</button>
+        )}
+        <button className="btn-primary h-9" disabled={!live && !isOpen}
+          title={isOpen ? 'Bring the session window to the front' : live ? 'Opens in its own window' : 'Not connected yet'}
+          onClick={() => openSessionWindow(s.id, { isOpen })}>
+          {isOpen ? <IconMaximize /> : <IconJoin />}{isOpen ? 'Show window' : 'Join'}
+        </button>
+      </div>
 
       <div className="card mt-4 p-3">
-        <div className="flex items-center gap-2 pb-2 pl-1.5">
+        {/* control bar */}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pb-2.5 pl-1.5">
           <span className={`size-2 shrink-0 rounded-full ${DOT[headTone]}`} />
-          <span className="truncate text-[12.5px] font-semibold text-fg">{headline}</span>
+          <span className="text-[12.5px] font-semibold text-fg">{headline}</span>
           {since && <span className="text-[12px] whitespace-nowrap text-muted tabular-nums">· Live for {elapsed(since, now)}</span>}
-          <button className="btn-secondary btn-sm ml-auto h-7" disabled={!live && !isOpen} title="Open the session window across the whole screen"
-            onClick={() => openSessionWindow(s.id, { full: true, isOpen })}>
-            <IconFullscreen />Full screen
-          </button>
+          <div className="ml-auto flex items-center gap-1.5">
+            {ctrl && (
+              <>
+                <button onClick={ctrl.toggleBlank} title="Hide the screen from the person at the computer (Windows)"
+                  className={`btn-sm h-7 ${ctrl.privacy ? 'btn-primary' : 'btn-secondary'}`}><IconEyeOff className="size-3.5" />{ctrl.privacy ? 'Screen hidden' : 'Blank screen'}</button>
+                <button onClick={ctrl.toggleRecording} title={ctrl.recording ? 'Stop and save the recording' : 'Record the screen'}
+                  className={`btn-sm h-7 ${ctrl.recording ? 'border-danger/40 text-danger' : 'btn-secondary'}`}>
+                  <span className={`size-2 rounded-full ${ctrl.recording ? 'bg-danger' : 'bg-fg-2'}`} />{recLabel}
+                </button>
+                <div className="flex h-7 items-center rounded-md border border-line p-0.5 text-[11.5px] font-medium">
+                  <button onClick={() => ctrl.setViewOnly(true)} className={`h-6 rounded px-2 ${ctrl.viewOnly || !ctrl.canControl ? 'bg-surface-3 text-fg' : 'text-muted'}`}>View only</button>
+                  <button onClick={() => ctrl.setViewOnly(false)} disabled={!ctrl.canControl} className={`h-6 rounded px-2 disabled:opacity-40 ${!ctrl.viewOnly && ctrl.canControl ? 'bg-surface-3 text-fg' : 'text-muted'}`}>Control</button>
+                </div>
+              </>
+            )}
+            <button className="btn-secondary btn-sm h-7" disabled={!live && !isOpen} title="Open the session window across the whole screen"
+              onClick={() => openSessionWindow(s.id, { full: true, isOpen })}><IconFullscreen /></button>
+          </div>
         </div>
         <Preview sessionId={s.id} name={computerName(s)} connected={connected} live={live} now={now} isOpen={isOpen}
-          old={live && oldConnector(s)} onPopOut={() => openSessionWindow(s.id, { isOpen })} />
-        <dl className="mt-2.5 grid grid-cols-3 divide-x divide-line pb-0.5">
+          old={live && oldConnector(s)} onPopOut={() => openSessionWindow(s.id, { isOpen })} onController={setCtrl} />
+        {/* displays strip */}
+        {ctrl && ctrl.monitors.length > 0 && (
+          <div className="mt-2.5 flex items-center gap-3 pl-1.5">
+            <span className="text-[11px] text-muted">Displays</span>
+            <div className="flex items-center gap-1.5">
+              {ctrl.monitors.map((_m, i) => (
+                <button key={i} onClick={() => ctrl.setMonitor(i)} title={`Display ${i + 1}`}
+                  className={`grid h-7 w-10 place-items-center rounded-md border text-[11px] font-semibold tabular-nums ${i === ctrl.monitorIndex ? 'border-accent bg-accent-soft text-accent' : 'border-line bg-surface-2 text-fg-2 hover:border-accent/40'}`}>{i + 1}</button>
+              ))}
+            </div>
+            <span className="ml-auto text-[11px] text-muted tabular-nums">
+              Display {ctrl.monitorIndex + 1} of {ctrl.monitors.length}{ctrl.resolution ? ` · ${ctrl.resolution}` : ''} · Fit · 100%
+            </span>
+          </div>
+        )}
+        <dl className="mt-2.5 grid grid-cols-4 divide-x divide-line pb-0.5">
           <Stat label="Host" tone={host[0]} value={host[1]} />
           <Stat label="Remote" tone={remote[0]} value={remote[1]} />
+          <Stat label="System" value={system} />
           <Stat label="Connection" tone={connected && latency !== null ? (latency < 150 ? 'ok' : latency < 400 ? 'warn' : 'danger') : 'idle'}
             value={connected && latency !== null ? `${quality(latency)} · ${latency} ms` : '—'}
             title="Round trip from this browser to the server" />
@@ -788,16 +856,9 @@ function StartTab({ s, audit, latency, isOpen, nameRef }: {
 
       {s.mode === 'attended' && s.code && !s.ended_at && <InviteCard s={s} />}
 
-      <div className="mt-6 flex flex-col items-center">
-        <button className="btn-primary h-[38px] w-40 rounded-lg text-[13px] font-semibold" disabled={!live && !isOpen}
-          title={isOpen ? 'Bring the session window to the front' : live ? 'Opens in its own window' : 'Not connected yet'}
-          onClick={() => openSessionWindow(s.id, { isOpen })}>
-          {isOpen ? <IconMaximize /> : <IconJoin />}{isOpen ? 'Show window' : 'Join'}
-        </button>
-        <span className={`mt-4 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] font-medium [&_svg]:size-3 ${note.tone === 'ok' ? 'bg-ok-soft text-ok' : note.tone === 'warn' ? 'bg-warn-soft text-warn' : 'bg-surface-3 text-muted'}`}>
-          {note.icon}{note.text}
-        </span>
-        <p className="mt-3 max-w-[400px] text-center text-[12px] leading-relaxed text-muted">{hint}</p>
+      <div className={`mt-4 flex items-start gap-2 rounded-lg px-3 py-2.5 text-[12px] leading-relaxed [&_svg]:mt-0.5 [&_svg]:size-3.5 [&_svg]:shrink-0 ${note.tone === 'ok' ? 'bg-ok-soft text-ok' : note.tone === 'warn' ? 'bg-warn-soft text-warn' : 'bg-surface-2 text-muted'}`}>
+        {note.icon}
+        <span><span className="font-semibold">{note.text}</span> <span className="opacity-90">{hint}</span></span>
       </div>
     </>
   )
@@ -823,16 +884,15 @@ function NameField({ s, inputRef }: { s: SupportSession; inputRef: React.RefObje
   }
 
   return (
-    <div className="flex items-center gap-4">
-      <label htmlFor="session-name" className="w-[46px] shrink-0 text-[12.5px] text-muted">Name</label>
-      <div className="relative min-w-0 flex-1">
-        <input id="session-name" ref={inputRef} value={name} maxLength={120} disabled={!!s.ended_at}
-          onChange={(e) => setName(e.target.value)} onBlur={save}
-          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { setName(s.name); e.currentTarget.blur() } }}
-          className="input h-9 pr-9 font-mono text-[12.5px] font-semibold tracking-wide" />
+    <div className="flex min-w-0 items-center gap-1.5">
+      <input id="session-name" ref={inputRef} value={name} maxLength={120} disabled={!!s.ended_at} aria-label="Session name"
+        onChange={(e) => setName(e.target.value)} onBlur={save}
+        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { setName(s.name); e.currentTarget.blur() } }}
+        className="min-w-0 max-w-full truncate rounded bg-transparent text-[15px] font-semibold text-fg outline-none focus:bg-surface-2 focus:px-1.5" />
+      {!s.ended_at && (
         <button type="button" tabIndex={-1} aria-label="Edit name" onClick={() => { inputRef.current?.focus(); inputRef.current?.select() }}
-          className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted hover:text-fg"><IconPencil className="size-[14px]" /></button>
-      </div>
+          className="shrink-0 text-muted hover:text-fg"><IconPencil className="size-[14px]" /></button>
+      )}
     </div>
   )
 }
@@ -886,8 +946,9 @@ function oldConnector(s: SupportSession) {
  * - Open in its own window: the small picture the connector sends every few seconds.
  * - Before that (or offline): a drawing stands in.
  */
-function Preview({ sessionId, name, connected, live, now, isOpen, old, onPopOut }: {
+function Preview({ sessionId, name, connected, live, now, isOpen, old, onPopOut, onController }: {
   sessionId: number; name: string; connected: boolean; live: boolean; now: number; isOpen: boolean; old: boolean; onPopOut: () => void
+  onController?: (c: LiveController) => void
 }) {
   const clock = new Date(now).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
   const inline = live && !isOpen
@@ -905,7 +966,7 @@ function Preview({ sessionId, name, connected, live, now, isOpen, old, onPopOut 
     <>
     <div className="group relative aspect-[16/9] w-full overflow-hidden rounded-lg bg-gradient-to-br from-[#182746] to-[#0d1730] select-none">
       {thumb && live && !(inline && inlineState === 'live') && <img src={thumb} alt="" className="absolute inset-0 size-full bg-black object-contain" />}
-      {inline && <LiveScreen key={`${sessionId}-${nonce}`} sessionId={sessionId} onState={setInlineState} controls />}
+      {inline && <LiveScreen key={`${sessionId}-${nonce}`} sessionId={sessionId} onState={setInlineState} onController={onController} />}
       {live && (
         <button type="button" onClick={onPopOut} title={isOpen ? 'Bring the session window to the front' : 'Open in its own window, with chat, files and terminal'}
           className="absolute top-2 right-2 z-10 inline-flex items-center gap-1.5 rounded-md bg-black/55 px-2 py-1 text-[11px] font-medium text-white opacity-80 backdrop-blur transition hover:bg-black/75 hover:opacity-100">
