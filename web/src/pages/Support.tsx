@@ -615,7 +615,7 @@ function Row({ s, selected, checked, showThumb, chatOpen, onSelect, onCheck, onJ
       </button>
       <span className="min-w-0 flex-1 leading-tight">
         <span className="block truncate font-mono text-[12px] font-bold tracking-wide text-fg">{s.name}</span>
-        <span className="mt-1 block truncate text-[11px] text-muted">{s.reconnecting ? <span className="text-warn">Dropped · retrying</span> : <>Host: {computerName(s) || '—'}</>}</span>
+        <span className="mt-1 block truncate text-[11px] text-muted">{s.reconnecting ? <span className="text-warn">Dropped · retrying</span> : !s.device_online && s.device?.last_seen ? <>Last seen {ago(s.device.last_seen)} ago</> : <>Host: {computerName(s) || '—'}</>}</span>
       </span>
       <Pill tone={st.tone}>{st.label}</Pill>
       {live || s.chat_unread > 0 || chatOpen ? (
@@ -812,6 +812,7 @@ function StartTab({ s, audit, latency, isOpen, nameRef }: {
             {since && <span className="tabular-nums">Live for {elapsed(since, now)}</span>}
             {since && computerName(s) && ' · '}
             {computerName(s) && `Host ${computerName(s)}`}
+            {!live && s.device?.last_seen && <>{computerName(s) ? ' · ' : ''}Last seen {ago(s.device.last_seen)} ago</>}
           </div>
         </div>
         {s.mode === 'attended' && !s.ended_at && (
