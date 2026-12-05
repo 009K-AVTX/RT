@@ -311,7 +311,7 @@ export default function Support({ setDialog }: { setDialog: (d: Dialog) => void 
         <h1 className="text-[18px] leading-tight font-semibold tracking-tight text-fg">Support</h1>
         <p className="mt-1.5 text-[12px] leading-[1.5] text-muted">Provide on-demand support for any device on the internet.</p>
         <div className="mt-[18px]">
-          <Dropdown align="left" width="w-[300px] whitespace-nowrap" trigger={(isOpen, toggleMenu) => (
+          <Dropdown align="left" width="w-[360px] whitespace-nowrap" trigger={(isOpen, toggleMenu) => (
             <button className="btn-primary h-[34px] w-full rounded-md text-[12.5px] font-semibold" aria-expanded={isOpen} onClick={toggleMenu}><IconPlus />Create</button>
           )}>
             {(close) => (
